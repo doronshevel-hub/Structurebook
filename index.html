@@ -563,6 +563,21 @@ function renderClient(id){
       <button class="btn" type="submit">+ Add note</button>
     </form>` : '';
 
+  const addHoldingFromClientForm = isAdmin() ? `
+    <details class="addform">
+      <summary>+ Add a product for this client</summary>
+      <form id="addHoldingFromClientForm">
+        <div class="formgrid">
+          <label>Product<select name="product_id" required>${State.products.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></label>
+          <label>Amount<input name="amount" type="number" step="0.01" required></label>
+          <label>Currency<input name="currency" value="USD"></label>
+          <label>Purchase date<input name="purchase_date" type="date"></label>
+        </div>
+        <input type="hidden" name="client_id" value="${c.id}">
+        <button class="btn btn-primary" type="submit">Save holding</button>
+      </form>
+    </details>` : '';
+
   return `
     <div class="breadcrumb"><a href="#clients">Clients</a> / ${esc(c.name)}</div>
     <h1>${esc(c.name)}</h1>
@@ -581,6 +596,7 @@ function renderClient(id){
     </div><div class="field-l" style="margin-top:12px;">Notes from assessment</div><div class="field-v">${esc(c.risk_notes||'—')}</div></div>
     <div class="panel"><h2>Documents</h2><div class="doc-list">${docRows}</div>${addDocForm}</div>
     <h2>Holdings</h2>
+    ${addHoldingFromClientForm}
     <div class="table-wrap" style="margin-bottom:18px;"><table><thead><tr><th>Product</th><th>Amount</th><th>Purchase date</th></tr></thead><tbody>${holdingRows}</tbody></table></div>
     <div class="panel"><h2>Notes &amp; communication log</h2><div class="notes-list">${noteRows}</div>${addNoteForm}</div>
   `;
@@ -655,6 +671,18 @@ function wireForms(){
   if(addHoldingForm) addHoldingForm.addEventListener('submit', async e=>{
     e.preventDefault();
     const fd = new FormData(addHoldingForm);
+    const payload = Object.fromEntries(fd.entries());
+    payload.amount = Number(payload.amount);
+    if(payload.purchase_date==='') payload.purchase_date = null;
+    const { error } = await sb.from('holdings').insert(payload);
+    if(error) return toast('Error: '+error.message);
+    toast('Holding saved.'); await loadEverything(); renderApp();
+  });
+
+  const addHoldingFromClientForm = document.getElementById('addHoldingFromClientForm');
+  if(addHoldingFromClientForm) addHoldingFromClientForm.addEventListener('submit', async e=>{
+    e.preventDefault();
+    const fd = new FormData(addHoldingFromClientForm);
     const payload = Object.fromEntries(fd.entries());
     payload.amount = Number(payload.amount);
     if(payload.purchase_date==='') payload.purchase_date = null;
