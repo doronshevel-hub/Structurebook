@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Structured Products CRM</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Serif:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root {
+    --bg: #F5F6F2; --surface: #FFFFFF; --surface-alt: #ECEEE8; --ink: #16211F; --ink-soft: #4B5750;
+    --border: #D8DCD3; --accent: #145C52; --accent-ink: #FFFFFF; --gold: #A6741F; --green: #2F6A4B; --red: #A23C30;
+    --green-bg: #E7F1EA; --amber-bg: #FBF1DE; --red-bg: #FBEAE7;
+    --font-serif: 'IBM Plex Serif', Georgia, serif; --font-sans: 'IBM Plex Sans', -apple-system, Segoe UI, sans-serif;
+    --font-mono: 'IBM Plex Mono', 'SFMono-Regular', Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg:#10161A; --surface:#161E22; --surface-alt:#1D262B; --ink:#E7EAE6; --ink-soft:#A9B3AE; --border:#2A3339;
+      --accent:#3FA895; --accent-ink:#06110F; --gold:#E0A855; --green:#5FAE84; --red:#E0796A;
+      --green-bg:#16261D; --amber-bg:#2E2717; --red-bg:#2E1A17;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg:#10161A; --surface:#161E22; --surface-alt:#1D262B; --ink:#E7EAE6; --ink-soft:#A9B3AE; --border:#2A3339;
+    --accent:#3FA895; --accent-ink:#06110F; --gold:#E0A855; --green:#5FAE84; --red:#E0796A;
+    --green-bg:#16261D; --amber-bg:#2E2717; --red-bg:#2E1A17;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin:0; padding:0; }
+  body { background:var(--bg); color:var(--ink); font-family:var(--font-sans); font-size:14px; line-height:1.5; min-height:100vh; }
+  .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  a { color: inherit; }
+  .shell { display:grid; grid-template-columns:210px 1fr; min-height:100vh; }
+  @media (max-width: 780px) { .shell { grid-template-columns:1fr; } .rail { display:none; } .rail.open { display:flex; } }
+  .rail { background:var(--surface); border-right:1px solid var(--border); padding:20px 14px; display:flex; flex-direction:column; gap:22px; }
+  .brand { font-family:var(--font-serif); font-weight:600; font-size:17px; }
+  .brand small { display:block; font-family:var(--font-sans); font-weight:400; font-size:11.5px; color:var(--ink-soft); margin-top:2px; }
+  .nav { display:flex; flex-direction:column; gap:2px; }
+  .nav a { display:block; text-decoration:none; padding:8px 10px; border-radius:4px; color:var(--ink-soft); font-size:13.5px; border-left:2px solid transparent; }
+  .nav a.active { color:var(--ink); background:var(--surface-alt); border-left:2px solid var(--accent); font-weight:500; }
+  .rail-foot { margin-top:auto; font-size:11.5px; color:var(--ink-soft); border-top:1px solid var(--border); padding-top:12px; }
+  .main { padding:22px 26px 60px; max-width:1180px; }
+  .topbar { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:18px; flex-wrap:wrap; }
+  .topbar-left { display:flex; align-items:center; gap:10px; }
+  .menu-btn { display:none; background:none; border:1px solid var(--border); border-radius:4px; padding:6px 9px; font-size:15px; color:var(--ink); }
+  @media (max-width: 780px) { .menu-btn { display:inline-block; } }
+  .search { flex:1 1 260px; display:flex; align-items:center; gap:8px; background:var(--surface); border:1px solid var(--border); border-radius:6px; padding:8px 12px; max-width:420px; }
+  .search input { border:none; outline:none; background:transparent; color:var(--ink); font-family:var(--font-sans); font-size:13.5px; width:100%; }
+  .search svg { flex-shrink:0; opacity:0.55; }
+  .who { display:flex; align-items:center; gap:10px; font-size:13px; color:var(--ink-soft); }
+  .who b { color: var(--ink); font-weight: 500; }
+  .agent-banner { background:var(--amber-bg); border:1px solid var(--border); border-radius:6px; padding:9px 14px; font-size:13px; margin-bottom:16px; }
+  h1 { font-family:var(--font-serif); font-weight:600; font-size:22px; margin:0 0 4px; }
+  h2 { font-family:var(--font-serif); font-weight:600; font-size:17px; margin:0 0 10px; }
+  .subtle { color:var(--ink-soft); font-size:13px; }
+  .breadcrumb { font-size:12.5px; color:var(--ink-soft); margin-bottom:10px; }
+  .breadcrumb a { text-decoration:none; border-bottom:1px solid var(--border); }
+  .stat-strip { display:flex; border:1px solid var(--border); border-radius:8px; background:var(--surface); margin-bottom:16px; overflow-x:auto; }
+  .stat { flex:1; min-width:130px; padding:14px 18px; border-right:1px solid var(--border); cursor:pointer; }
+  .stat:last-child { border-right:none; }
+  .stat:hover { background:var(--surface-alt); }
+  .stat .n { font-family:var(--font-mono); font-size:21px; font-weight:500; }
+  .stat .l { font-size:11.5px; color:var(--ink-soft); margin-top:2px; }
+  .chips { display:flex; gap:7px; flex-wrap:wrap; margin-bottom:14px; }
+  .chip { font-size:12.5px; padding:6px 12px; border-radius:999px; border:1px solid var(--border); background:var(--surface); color:var(--ink-soft); cursor:pointer; }
+  .chip.active { background:var(--accent); border-color:var(--accent); color:var(--accent-ink); font-weight:500; }
+  .alerts { border:1px solid var(--border); border-radius:8px; background:var(--surface); margin-bottom:20px; overflow:hidden; }
+  .alert-head { padding:12px 16px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+  .alert-head h2 { margin:0; }
+  .lead-select { font-size:12.5px; color:var(--ink-soft); display:flex; align-items:center; gap:6px; }
+  .lead-select select { font-family:var(--font-sans); font-size:12.5px; padding:4px 6px; border-radius:4px; border:1px solid var(--border); background:var(--surface); color:var(--ink); }
+  .alert-row { display:flex; align-items:center; justify-content:space-between; padding:10px 16px; border-bottom:1px solid var(--border); text-decoration:none; color:var(--ink); font-size:13.5px; gap:12px; }
+  .alert-row:last-child { border-bottom:none; }
+  .alert-row:hover { background:var(--surface-alt); }
+  .alert-tag { font-size:11.5px; padding:3px 8px; border-radius:4px; font-family:var(--font-mono); white-space:nowrap; }
+  .alert-empty { padding:16px; color:var(--ink-soft); font-size:13px; }
+  table { width:100%; border-collapse:collapse; }
+  .table-wrap { border:1px solid var(--border); border-radius:8px; overflow-x:auto; background:var(--surface); }
+  th, td { text-align:left; padding:10px 14px; border-bottom:1px solid var(--border); white-space:nowrap; font-size:13.5px; }
+  th { font-weight:500; color:var(--ink-soft); font-size:12px; background:var(--surface-alt); }
+  tbody tr { cursor:pointer; }
+  tbody tr:hover { background:var(--surface-alt); }
+  tbody tr:last-child td { border-bottom:none; }
+  td.wrap, th.wrap { white-space:normal; }
+  .badge { display:inline-block; font-size:11.5px; padding:3px 9px; border-radius:4px; font-weight:500; }
+  .badge.live { background:var(--green-bg); color:var(--green); }
+  .badge.watch { background:var(--amber-bg); color:var(--gold); }
+  .badge.breach { background:var(--red-bg); color:var(--red); }
+  .badge.matured { background:var(--surface-alt); color:var(--ink-soft); }
+  .panel { border:1px solid var(--border); border-radius:8px; background:var(--surface); padding:18px 20px; margin-bottom:18px; }
+  .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:16px 26px; }
+  .field-l { font-size:11.5px; color:var(--ink-soft); margin-bottom:3px; }
+  .field-v { font-size:14.5px; }
+  .doc-list { display:flex; flex-direction:column; gap:8px; }
+  .doc-item { display:flex; align-items:center; justify-content:space-between; padding:9px 12px; border:1px solid var(--border); border-radius:6px; }
+  .doc-item .name { font-size:13.5px; }
+  .doc-item .meta { font-size:12px; color:var(--ink-soft); }
+  .doc-ok { color:var(--green); font-weight:500; font-size:12.5px; background:none; border:none; cursor:default; }
+  .doc-missing { color:var(--red); font-weight:500; font-size:12.5px; background:none; border:1px solid var(--border); border-radius:4px; padding:4px 8px; cursor:pointer; }
+  .btn { font-family:var(--font-sans); font-size:13px; padding:7px 13px; border-radius:6px; border:1px solid var(--border); background:var(--surface); color:var(--ink); cursor:pointer; }
+  .btn:hover { background:var(--surface-alt); }
+  .btn-primary { background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
+  .btn-row { display:flex; gap:8px; flex-wrap:wrap; }
+  .notes-list { display:flex; flex-direction:column; gap:10px; }
+  .note { border-left:2px solid var(--border); padding-left:12px; }
+  .note .date { font-size:11.5px; color:var(--ink-soft); font-family:var(--font-mono); }
+  .note .text { font-size:13.5px; margin-top:2px; }
+  .toast { position:fixed; bottom:22px; left:50%; transform:translateX(-50%); background:var(--ink); color:var(--bg); padding:10px 18px; border-radius:6px; font-size:13px; opacity:0; pointer-events:none; transition:opacity .2s ease; z-index:50; max-width:90vw; text-align:center; }
+  .toast.show { opacity:1; }
+  .formgrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; margin-bottom:12px; }
+  .formgrid label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--ink-soft); }
+  .formgrid input, .formgrid select, .formgrid textarea { font-family:var(--font-sans); font-size:13.5px; padding:7px 9px; border-radius:5px; border:1px solid var(--border); background:var(--bg); color:var(--ink); }
+  .formgrid textarea { grid-column:1 / -1; min-height:60px; }
+  details.addform { border:1px dashed var(--border); border-radius:8px; padding:12px 16px; margin-bottom:18px; }
+  details.addform summary { cursor:pointer; font-size:13.5px; font-weight:500; }
+  .center-screen { min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px; }
+  .auth-card { width:100%; max-width:360px; border:1px solid var(--border); border-radius:10px; background:var(--surface); padding:26px 26px 22px; }
+  .auth-card h1 { font-size:19px; margin-bottom:4px; }
+  .auth-tabs { display:flex; gap:6px; margin-bottom:16px; }
+  .auth-tabs .tab { flex:1; text-align:center; padding:7px; border-radius:6px; border:1px solid var(--border); font-size:13px; cursor:pointer; color:var(--ink-soft); }
+  .auth-tabs .tab.active { background:var(--surface-alt); color:var(--ink); font-weight:500; }
+  .auth-card label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--ink-soft); margin-bottom:12px; }
+  .auth-card input { font-family:var(--font-sans); font-size:14px; padding:9px 10px; border-radius:6px; border:1px solid var(--border); background:var(--bg); color:var(--ink); }
+  .auth-msg { font-size:12.5px; color:var(--ink-soft); margin-top:10px; min-height:16px; }
+  .loading { padding:40px; text-align:center; color:var(--ink-soft); }
+</style>
+</head>
+<body>
+<div class="toast" id="toast"></div>
+<div id="root"><div class="loading">Loading…</div></div>
+
+<script>
+/* ================= CONFIG ================= */
+const SUPABASE_URL = 'https://kboynvanpsikejujmzfp.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_O7esUCmopNujHXem884nmw_ioiwHyqQ';
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+/* ================= STATE ================= */
+const State = { session:null, profile:null, products:[], clients:[], agents:[], search:'', filter:'all', alertDays:14 };
+
+/* ================= PRODUCT TYPES & MECHANICS ================= */
+// Add new type names here as new product styles come up — the form and
+// product page adapt automatically based on which "mechanics kind" they map to.
+const PRODUCT_TYPES = ['Autocallable with Memory','Autocallable','Capital guaranteed','Twin-Win','Range Accrual','Other'];
+function mechKindForType(type){
+  if(type==='Range Accrual') return 'range';
+  if(type==='Capital guaranteed' || type==='Other') return 'none';
+  return 'barrier'; // Autocallable, Autocallable with Memory, Twin-Win, and similar knock-in structures
+}
+
+/* ================= HELPERS ================= */
+function esc(s){ return (s==null?'':String(s)).replace(/[&<>]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+function fmtDate(s){ if(!s) return '—'; const d=new Date(s+'T00:00:00'); return d.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}); }
+function daysUntil(s){ if(!s) return null; const d=new Date(s+'T00:00:00'); return Math.round((d-new Date())/86400000); }
+function money(n,c){ if(n==null) return '—'; return (c||'USD')+' '+Number(n).toLocaleString('en-US'); }
+function pct(n){ return n==null?'—':n+'%'; }
+let toastTimer;
+function toast(msg){ const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove('show'),2400); }
+function isAdmin(){ return State.profile && State.profile.role==='admin'; }
+
+function productStatus(p){
+  if(p.matured) return 'matured';
+  if(p.distance_pct!=null && p.distance_pct<=0) return 'breach';
+  if(p.distance_pct!=null && p.distance_pct<=10) return 'watch';
+  const d = daysUntil(p.next_obs);
+  if(d!=null && d>=0 && d<=7) return 'watch';
+  return 'live';
+}
+function statusLabel(s){ return {live:'Live',watch:'Attention',breach:'Near barrier',matured:'Matured'}[s]; }
+function alertsList(){
+  const items=[];
+  State.products.forEach(p=>{
+    if(p.matured) return;
+    [['next_obs','Observation'],['maturity','Maturity']].forEach(([f,label])=>{
+      const d=daysUntil(p[f]);
+      if(d!=null && d>=0 && d<=State.alertDays) items.push({p,label,date:p[f],d});
+    });
+  });
+  items.sort((a,b)=>a.d-b.d);
+  return items;
+}
+
+/* ================= AUTH ================= */
+async function checkSession(){
+  const { data } = await sb.auth.getSession();
+  State.session = data.session;
+  if(State.session) await loadEverything();
+  render();
+}
+sb.auth.onAuthStateChange((_event, session) => { State.session = session; if(session){ loadEverything().then(render); } else { render(); } });
+
+async function handleSignIn(email, password){
+  const { error } = await sb.auth.signInWithPassword({ email, password });
+  if(error) return error.message;
+  return null;
+}
+async function handleSignUp(name, email, password){
+  const { error } = await sb.auth.signUp({ email, password, options: { data: { name } } });
+  if(error) return error.message;
+  return null;
+}
+async function handleSignOut(){ await sb.auth.signOut(); State.profile=null; State.products=[]; State.clients=[]; render(); }
+
+/* ================= DATA LOADING ================= */
+async function loadEverything(){
+  const uid = State.session.user.id;
+  const { data: profile } = await sb.from('profiles').select('*').eq('id', uid).single();
+  State.profile = profile;
+
+  const { data: products } = await sb.from('products')
+    .select('*, holdings(id, amount, currency, purchase_date, clients(id, name, agent_id))')
+    .order('created_at', { ascending: false });
+  State.products = products || [];
+
+  const { data: clients } = await sb.from('clients')
+    .select('*, client_documents(*), client_notes(*), holdings(id, amount, currency, purchase_date, products(id, name))')
+    .order('created_at', { ascending: false });
+  State.clients = clients || [];
+
+  if(State.profile && State.profile.role==='admin'){
+    const { data: agents } = await sb.from('profiles').select('*').order('name');
+    State.agents = agents || [];
+  }
+}
+
+/* ================= LOGIN SCREEN ================= */
+function renderLogin(){
+  const root = document.getElementById('root');
+  root.innerHTML = `
+    <div class="center-screen">
+      <div class="auth-card">
+        <h1>Structured Book</h1>
+        <div class="subtle" style="margin-bottom:16px;">Sign in to your CRM.</div>
+        <div class="auth-tabs">
+          <div class="tab active" data-tab="signin">Sign in</div>
+          <div class="tab" data-tab="signup">Create account</div>
+        </div>
+        <div id="authForm"></div>
+        <div class="auth-msg" id="authMsg"></div>
+      </div>
+    </div>
+  `;
+  let mode = 'signin';
+  function renderForm(){
+    const f = document.getElementById('authForm');
+    if(mode==='signin'){
+      f.innerHTML = `
+        <label>Email<input type="email" id="email"></label>
+        <label>Password<input type="password" id="password"></label>
+        <button class="btn btn-primary" id="go" style="width:100%;">Sign in</button>`;
+    } else {
+      f.innerHTML = `
+        <label>Your name<input type="text" id="name"></label>
+        <label>Email<input type="email" id="email"></label>
+        <label>Password (min 6 characters)<input type="password" id="password"></label>
+        <button class="btn btn-primary" id="go" style="width:100%;">Create account</button>`;
+    }
+    document.getElementById('go').addEventListener('click', async ()=>{
+      const msg = document.getElementById('authMsg');
+      msg.textContent = 'Working…';
+      const email = document.getElementById('email').value.trim();
+      const password = document.getElementById('password').value;
+      if(mode==='signin'){
+        const err = await handleSignIn(email, password);
+        msg.textContent = err || '';
+      } else {
+        const name = document.getElementById('name').value.trim();
+        const err = await handleSignUp(name, email, password);
+        msg.textContent = err ? err : 'Account created — check your email to confirm, then sign in.';
+      }
+    });
+  }
+  root.querySelectorAll('.auth-tabs .tab').forEach(t=>{
+    t.addEventListener('click', ()=>{
+      mode = t.dataset.tab;
+      root.querySelectorAll('.auth-tabs .tab').forEach(x=>x.classList.toggle('active', x===t));
+      document.getElementById('authMsg').textContent='';
+      renderForm();
+    });
+  });
+  renderForm();
+}
+
+/* ================= APP SHELL ================= */
+function renderShell(){
+  const root = document.getElementById('root');
+  root.innerHTML = `
+    <div class="shell">
+      <div class="rail" id="rail">
+        <div class="brand">Structured Book<small>${esc(State.profile.role==='admin'?'Admin view':'Agent view')}</small></div>
+        <div class="nav" id="nav">
+          <a href="#dashboard" data-r="dashboard">Dashboard</a>
+          <a href="#clients" data-r="clients">Clients</a>
+        </div>
+        <div class="rail-foot">Signed in as ${esc(State.profile.name)}</div>
+      </div>
+      <div class="main">
+        <div class="topbar">
+          <div class="topbar-left">
+            <button class="menu-btn" id="menuBtn">☰</button>
+            <div class="search">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input id="searchInput" placeholder="Search product, ISIN, client…">
+            </div>
+          </div>
+          <div class="who"><b>${esc(State.profile.name)}</b><button class="btn" id="signOutBtn">Sign out</button></div>
+        </div>
+        <div id="app"></div>
+      </div>
+    </div>
+  `;
+  document.getElementById('signOutBtn').addEventListener('click', handleSignOut);
+  document.getElementById('menuBtn').addEventListener('click', ()=>document.getElementById('rail').classList.toggle('open'));
+  document.getElementById('searchInput').addEventListener('input', (e)=>{ State.search=e.target.value; renderApp(); });
+  window.onhashchange = renderApp;
+  renderApp();
+}
+
+/* ================= VIEWS ================= */
+function renderDashboard(){
+  const products = State.products;
+  const live = products.filter(p=>!p.matured).length;
+  const value = products.reduce((sum,p)=> sum + p.holdings.reduce((s,h)=>s+Number(h.amount),0), 0);
+  const dueSoon = alertsList().length;
+  const breach = products.filter(p=>productStatus(p)==='breach').length;
+
+  let filtered = products.filter(p=>{
+    if(State.filter==='live' && productStatus(p)!=='live') return false;
+    if(State.filter==='watch' && productStatus(p)!=='watch') return false;
+    if(State.filter==='breach' && productStatus(p)!=='breach') return false;
+    if(State.filter==='matured' && !p.matured) return false;
+    return true;
+  });
+  const q = State.search.trim().toLowerCase();
+  if(q) filtered = filtered.filter(p=>{
+    const holders = p.holdings.map(h=>h.clients?h.clients.name.toLowerCase():'').join(' ');
+    return p.name.toLowerCase().includes(q) || p.isin.toLowerCase().includes(q) || holders.includes(q);
+  });
+
+  const rows = filtered.map(p=>{
+    const st = productStatus(p);
+    return `<tr data-go="product/${p.id}">
+      <td class="wrap"><div>${esc(p.name)}</div><div class="subtle num" style="font-size:11.5px">${esc(p.isin)}</div></td>
+      <td class="num">${pct(p.coupon_pct)}</td>
+      <td class="num">${fmtDate(p.next_obs)}</td>
+      <td class="num">${fmtDate(p.maturity)}</td>
+      <td class="num">${p.mtm!=null?Number(p.mtm).toFixed(2):'—'}</td>
+      <td class="num">${p.holdings.length}</td>
+      <td><span class="badge ${st}">${statusLabel(st)}</span></td>
+    </tr>`;
+  }).join('') || `<tr><td colspan="7" style="color:var(--ink-soft); white-space:normal;">No products yet.</td></tr>`;
+
+  const alerts = alertsList();
+  const alertRows = alerts.slice(0,8).map(a=>{
+    const urgent = a.d<=3;
+    return `<a class="alert-row" href="#product/${a.p.id}">
+      <span>${esc(a.p.name)} — ${a.label.toLowerCase()} ${fmtDate(a.date)}</span>
+      <span class="alert-tag" style="background:${urgent?'var(--red-bg)':'var(--amber-bg)'}; color:${urgent?'var(--red)':'var(--gold)'}">${a.d===0?'today':a.d+'d'}</span>
+    </a>`;
+  }).join('') || `<div class="alert-empty">Nothing due in the next ${State.alertDays} days.</div>`;
+
+  const addProductForm = isAdmin() ? `
+    <details class="addform">
+      <summary>+ Add a product</summary>
+      <form id="addProductForm">
+        <div class="formgrid">
+          <label>ISIN<input name="isin" required></label>
+          <label>Name<input name="name" required></label>
+          <label>Type<select name="type" id="productTypeSelect">${PRODUCT_TYPES.map(t=>`<option value="${t}">${t}</option>`).join('')}</select></label>
+          <label>Underlyings (comma separated)<input name="underlyings" placeholder="TSLA, NVDA"></label>
+          <label>Coupon %<input name="coupon_pct" type="number" step="0.01"></label>
+          <label>Next observation<input name="next_obs" type="date"></label>
+          <label>Maturity<input name="maturity" type="date"></label>
+          <label>Market price (MTM)<input name="mtm" type="number" step="0.01"></label>
+          <label>Re-offer rate<input name="reoffer" type="number" step="0.01"></label>
+          <label>Term sheet URL<input name="term_sheet_url"></label>
+          <label>Prospectus URL<input name="prospectus_url"></label>
+        </div>
+        <div class="formgrid mech-fields" data-mech="barrier">
+          <label>Barrier %<input name="barrier_pct" type="number" step="0.01"></label>
+          <label>Distance to barrier %<input name="distance_pct" type="number" step="0.01"></label>
+        </div>
+        <div class="formgrid mech-fields" data-mech="range" style="display:none;">
+          <label>Reference rate name<input name="underlying_rate" placeholder="10Y USD-CMT"></label>
+          <label>Lower range %<input name="lower_range_pct" type="number" step="0.01"></label>
+          <label>Upper range %<input name="upper_range_pct" type="number" step="0.01"></label>
+        </div>
+        <button class="btn btn-primary" type="submit">Save product</button>
+      </form>
+    </details>` : '';
+
+  return `
+    <h1>Live book</h1>
+    <div class="subtle" style="margin-bottom:16px;">Structured products currently in force, with client exposure and upcoming dates.</div>
+    <div class="stat-strip">
+      <div class="stat" data-filter="all"><div class="n">${live}</div><div class="l">Live products</div></div>
+      <div class="stat" data-filter="all"><div class="n num">${money(value)}</div><div class="l">Client capital deployed</div></div>
+      <div class="stat" data-filter="watch"><div class="n">${dueSoon}</div><div class="l">Dates due (${State.alertDays}d)</div></div>
+      <div class="stat" data-filter="breach"><div class="n">${breach}</div><div class="l">Near / through barrier</div></div>
+    </div>
+    <div class="alerts">
+      <div class="alert-head"><h2>Upcoming dates</h2>
+        <div class="lead-select">Show within <select id="alertDays">${[3,7,14,30].map(d=>`<option value="${d}" ${d===State.alertDays?'selected':''}>${d} days</option>`).join('')}</select></div>
+      </div>
+      ${alertRows}
+    </div>
+    <div class="chips">
+      ${[['all','All'],['live','Live'],['watch','Attention'],['breach','Near barrier'],['matured','Matured']].map(([k,l])=>`<div class="chip ${State.filter===k?'active':''}" data-filter="${k}">${l}</div>`).join('')}
+    </div>
+    ${addProductForm}
+    <div class="table-wrap">
+      <table><thead><tr><th class="wrap">Product</th><th>Coupon</th><th>Next obs.</th><th>Maturity</th><th>MTM</th><th>Clients</th><th>Status</th></tr></thead>
+      <tbody>${rows}</tbody></table>
+    </div>
+  `;
+}
+
+function renderMechanicsFields(p){
+  const kind = mechKindForType(p.type);
+  if(kind==='range'){
+    const ex = p.extra || {};
+    return `
+      <div><div class="field-l">Reference rate</div><div class="field-v">${esc(ex.underlying_rate||'n/a')}</div></div>
+      <div><div class="field-l">Accrual range</div><div class="field-v num">${ex.lower_range_pct!=null?ex.lower_range_pct+'%':'—'} – ${ex.upper_range_pct!=null?ex.upper_range_pct+'%':'—'}</div></div>
+    `;
+  }
+  if(kind==='none') return '';
+  return `
+    <div><div class="field-l">Barrier</div><div class="field-v num">${p.barrier_pct!=null?p.barrier_pct+'%':'n/a'}</div></div>
+    <div><div class="field-l">Distance to barrier</div><div class="field-v num">${p.distance_pct!=null?(p.distance_pct>0?'+':'')+p.distance_pct+'%':'n/a'}</div></div>
+  `;
+}
+
+function renderProduct(id){
+  const p = State.products.find(x=>x.id===id);
+  if(!p) return `<div class="panel">Product not found, or not visible to you. <a href="#dashboard">Back to dashboard</a></div>`;
+  const st = productStatus(p);
+  const rows = p.holdings.map(h=>{
+    const c = h.clients;
+    if(!c) return '';
+    return `<tr data-go="client/${c.id}">
+      <td>${esc(c.name)}</td><td class="num">${money(h.amount,h.currency)}</td><td class="num">${fmtDate(h.purchase_date)}</td>
+    </tr>`;
+  }).join('') || `<tr><td colspan="3" style="color:var(--ink-soft); white-space:normal;">No holdings recorded yet.</td></tr>`;
+
+  const addHoldingForm = isAdmin() ? `
+    <details class="addform">
+      <summary>+ Record a client holding</summary>
+      <form id="addHoldingForm">
+        <div class="formgrid">
+          <label>Client<select name="client_id" required>${State.clients.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label>
+          <label>Amount<input name="amount" type="number" step="0.01" required></label>
+          <label>Currency<input name="currency" value="USD"></label>
+          <label>Purchase date<input name="purchase_date" type="date"></label>
+        </div>
+        <input type="hidden" name="product_id" value="${p.id}">
+        <button class="btn btn-primary" type="submit">Save holding</button>
+      </form>
+    </details>` : '';
+
+  const docBtns = isAdmin() ? `<button class="btn" data-doc="term">Set term sheet URL</button><button class="btn" data-doc="prospectus">Set prospectus URL</button>` :
+    `${p.term_sheet_url?`<a class="btn" href="${esc(p.term_sheet_url)}" target="_blank">Term sheet ⬇</a>`:''}${p.prospectus_url?`<a class="btn" href="${esc(p.prospectus_url)}" target="_blank">Prospectus ⬇</a>`:''}`;
+
+  return `
+    <div class="breadcrumb"><a href="#dashboard">Dashboard</a> / ${esc(p.name)}</div>
+    <h1>${esc(p.name)}</h1>
+    <div class="subtle num" style="margin-bottom:16px;">${esc(p.isin)} · ${esc(p.type||'')} · ${(p.underlyings||[]).join(' / ')}</div>
+    <div class="panel">
+      <div class="grid2">
+        <div><div class="field-l">Status</div><div class="field-v"><span class="badge ${st}">${statusLabel(st)}</span></div></div>
+        <div><div class="field-l">Coupon</div><div class="field-v num">${pct(p.coupon_pct)}</div></div>
+        <div><div class="field-l">Re-offer rate (sold at)</div><div class="field-v num">${p.reoffer!=null?Number(p.reoffer).toFixed(2):'—'}</div></div>
+        <div><div class="field-l">Market price (MTM)</div><div class="field-v num">${p.mtm!=null?Number(p.mtm).toFixed(2):'—'}</div></div>
+        <div><div class="field-l">Next observation</div><div class="field-v num">${fmtDate(p.next_obs)}</div></div>
+        <div><div class="field-l">Maturity</div><div class="field-v num">${fmtDate(p.maturity)}</div></div>
+        ${renderMechanicsFields(p)}
+      </div>
+      ${mechKindForType(p.type)==='range' ? `<div class="subtle" style="margin-top:14px;">Coupon accrues ${pct(p.coupon_pct)} p.a. pro-rata for each day ${esc((p.extra&&p.extra.underlying_rate)||'the reference rate')} sits within this range.</div>` : ''}
+    </div>
+    <div class="panel"><h2>Documents</h2><div class="btn-row">${docBtns || '<span class="subtle">No documents attached yet.</span>'}</div></div>
+    <h2>Clients holding this product</h2>
+    ${addHoldingForm}
+    <div class="table-wrap"><table><thead><tr><th>Client</th><th>Amount invested</th><th>Purchase date</th></tr></thead><tbody>${rows}</tbody></table></div>
+  `;
+}
+
+function renderClients(){
+  let clients = State.clients;
+  const q = State.search.trim().toLowerCase();
+  if(q) clients = clients.filter(c=>c.name.toLowerCase().includes(q));
+  const rows = clients.map(c=>{
+    const total = c.holdings.reduce((s,h)=>s+Number(h.amount),0);
+    return `<tr data-go="client/${c.id}">
+      <td>${esc(c.name)}</td><td class="num">${c.holdings.length}</td><td class="num">${money(total)}</td>
+      <td>${c.qualified?'<span class="badge live">Qualified</span>':'<span class="badge watch">Retail-only</span>'}</td>
+    </tr>`;
+  }).join('') || `<tr><td colspan="4" style="color:var(--ink-soft); white-space:normal;">No clients yet.</td></tr>`;
+
+  const addClientForm = isAdmin() ? `
+    <details class="addform">
+      <summary>+ Add a client</summary>
+      <form id="addClientForm">
+        <div class="formgrid">
+          <label>Name<input name="name" required></label>
+          <label>Phone<input name="phone"></label>
+          <label>Email<input name="email" type="email"></label>
+          <label>Address<input name="address"></label>
+          <label>Agent<select name="agent_id">${State.agents.map(a=>`<option value="${a.id}">${esc(a.name)} (${a.role})</option>`).join('')}</select></label>
+          <label>Qualified investor<select name="qualified"><option value="true">Yes</option><option value="false">No</option></select></label>
+          <label>Nationality<input name="nationality"></label>
+          <label>Tax residency<input name="tax_residency"></label>
+          <label>Risk profile<select name="risk_profile"><option>Conservative</option><option>Balanced</option><option>Growth</option><option>Aggressive</option></select></label>
+          <label>Risk determined date<input name="risk_date" type="date"></label>
+          <label>Onboarded<input name="onboarded" type="date"></label>
+          <label>Next review<input name="next_review" type="date"></label>
+          <label style="grid-column:1/-1;">Risk notes<textarea name="risk_notes"></textarea></label>
+        </div>
+        <button class="btn btn-primary" type="submit">Save client</button>
+      </form>
+    </details>` : '';
+
+  return `
+    <h1>Clients</h1>
+    <div class="subtle" style="margin-bottom:16px;">${clients.length} client${clients.length===1?'':'s'} visible to you.</div>
+    ${isAdmin() && State.agents.length<=1 ? `<div class="agent-banner">No colleagues have created their login yet — have them use "Create account" on the sign-in screen, then they'll appear here as an Agent option.</div>` : ''}
+    ${addClientForm}
+    <div class="table-wrap"><table><thead><tr><th>Name</th><th>Products held</th><th>Total invested</th><th>Investor status</th></tr></thead><tbody>${rows}</tbody></table></div>
+  `;
+}
+
+function renderClient(id){
+  const c = State.clients.find(x=>x.id===id);
+  if(!c) return `<div class="panel">Client not found, or not visible to you. <a href="#clients">Back to clients</a></div>`;
+  const holdingRows = c.holdings.map(h=>`
+    <tr data-go="product/${h.products?h.products.id:''}">
+      <td>${esc(h.products?h.products.name:'—')}</td><td class="num">${money(h.amount,h.currency)}</td><td class="num">${fmtDate(h.purchase_date)}</td>
+    </tr>`).join('') || `<tr><td colspan="3" style="color:var(--ink-soft); white-space:normal;">No holdings on file.</td></tr>`;
+
+  const docRows = (c.client_documents||[]).map(d=>`
+    <div class="doc-item"><div><div class="name">${esc(d.name)}</div>${d.signed_date?`<div class="meta num">Signed ${fmtDate(d.signed_date)}</div>`:''}</div>
+    ${d.signed ? `<span class="doc-ok">Signed ✓</span>` : (isAdmin() ? `<button class="doc-missing" data-mark-signed="${d.id}">Mark signed</button>` : `<span class="doc-missing">Missing</span>`)}</div>`).join('');
+
+  const addDocForm = isAdmin() ? `
+    <form id="addDocForm" style="display:flex; gap:8px; margin-top:10px;">
+      <input name="name" placeholder="Document name (e.g. KYC)" style="flex:1; font-family:var(--font-sans); font-size:13px; padding:7px 9px; border-radius:5px; border:1px solid var(--border); background:var(--bg); color:var(--ink);" required>
+      <input type="hidden" name="client_id" value="${c.id}">
+      <button class="btn" type="submit">+ Add</button>
+    </form>` : '';
+
+  const noteRows = (c.client_notes||[]).sort((a,b)=>new Date(b.note_date)-new Date(a.note_date)).map(n=>`
+    <div class="note"><div class="date">${fmtDate(n.note_date)}</div><div class="text">${esc(n.text)}</div></div>`).join('') || `<div class="subtle">No notes logged yet.</div>`;
+
+  const addNoteForm = isAdmin() ? `
+    <form id="addNoteForm" style="margin-top:12px;">
+      <div class="formgrid" style="margin-bottom:8px;">
+        <label>Date<input name="note_date" type="date" value="${new Date().toISOString().slice(0,10)}"></label>
+        <label style="grid-column:span 2;">Note<textarea name="text" required></textarea></label>
+      </div>
+      <input type="hidden" name="client_id" value="${c.id}">
+      <button class="btn" type="submit">+ Add note</button>
+    </form>` : '';
+
+  const addHoldingFromClientForm = isAdmin() ? `
+    <details class="addform">
+      <summary>+ Add a product for this client</summary>
+      <form id="addHoldingFromClientForm">
+        <div class="formgrid">
+          <label>Product<select name="product_id" required>${State.products.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></label>
+          <label>Amount<input name="amount" type="number" step="0.01" required></label>
+          <label>Currency<input name="currency" value="USD"></label>
+          <label>Purchase date<input name="purchase_date" type="date"></label>
+        </div>
+        <input type="hidden" name="client_id" value="${c.id}">
+        <button class="btn btn-primary" type="submit">Save holding</button>
+      </form>
+    </details>` : '';
+
+  return `
+    <div class="breadcrumb"><a href="#clients">Clients</a> / ${esc(c.name)}</div>
+    <h1>${esc(c.name)}</h1>
+    <div class="subtle" style="margin-bottom:16px;">${c.qualified?'Qualified investor':'Retail-eligible only'}</div>
+    <div class="panel"><div class="grid2">
+      <div><div class="field-l">Phone</div><div class="field-v num">${esc(c.phone||'—')}</div></div>
+      <div><div class="field-l">Email</div><div class="field-v">${esc(c.email||'—')}</div></div>
+      <div><div class="field-l">Address</div><div class="field-v">${esc(c.address||'—')}</div></div>
+      <div><div class="field-l">Nationality / tax residency</div><div class="field-v">${esc(c.nationality||'—')} / ${esc(c.tax_residency||'—')}</div></div>
+      <div><div class="field-l">Onboarded</div><div class="field-v num">${fmtDate(c.onboarded)}</div></div>
+      <div><div class="field-l">Next review due</div><div class="field-v num">${fmtDate(c.next_review)}</div></div>
+    </div></div>
+    <div class="panel"><h2>Risk profile</h2><div class="grid2">
+      <div><div class="field-l">Profile</div><div class="field-v">${esc(c.risk_profile||'—')}</div></div>
+      <div><div class="field-l">Determined</div><div class="field-v num">${fmtDate(c.risk_date)}</div></div>
+    </div><div class="field-l" style="margin-top:12px;">Notes from assessment</div><div class="field-v">${esc(c.risk_notes||'—')}</div></div>
+    <div class="panel"><h2>Documents</h2><div class="doc-list">${docRows}</div>${addDocForm}</div>
+    <h2>Holdings</h2>
+    ${addHoldingFromClientForm}
+    <div class="table-wrap" style="margin-bottom:18px;"><table><thead><tr><th>Product</th><th>Amount</th><th>Purchase date</th></tr></thead><tbody>${holdingRows}</tbody></table></div>
+    <div class="panel"><h2>Notes &amp; communication log</h2><div class="notes-list">${noteRows}</div>${addNoteForm}</div>
+  `;
+}
+
+/* ================= ROUTER / WIRING ================= */
+function parseHash(){ const h=(location.hash||'').replace('#','')||'dashboard'; const parts=h.split('/'); return {view:parts[0], id:parts[1]}; }
+
+function renderApp(){
+  const r = parseHash();
+  const app = document.getElementById('app');
+  if(r.view==='product' && r.id) app.innerHTML = renderProduct(r.id);
+  else if(r.view==='client' && r.id) app.innerHTML = renderClient(r.id);
+  else if(r.view==='clients') app.innerHTML = renderClients();
+  else app.innerHTML = renderDashboard();
+
+  document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('active', a.dataset.r===r.view || (a.dataset.r==='dashboard' && r.view==='product')));
+  const si = document.getElementById('searchInput'); if(si) si.value = State.search;
+
+  document.querySelectorAll('[data-go]').forEach(el=>el.addEventListener('click', ()=>{ location.hash = el.dataset.go; }));
+  document.querySelectorAll('.chip[data-filter], .stat[data-filter]').forEach(el=>el.addEventListener('click', ()=>{ State.filter=el.dataset.filter; renderApp(); }));
+  const ad = document.getElementById('alertDays'); if(ad) ad.addEventListener('change', e=>{ State.alertDays=parseInt(e.target.value,10); renderApp(); });
+
+  wireForms();
+}
+
+function wireForms(){
+  const addProductForm = document.getElementById('addProductForm');
+  if(addProductForm) {
+    const typeSelect = document.getElementById('productTypeSelect');
+    const applyMechVisibility = ()=>{
+      const kind = mechKindForType(typeSelect.value);
+      addProductForm.querySelectorAll('.mech-fields').forEach(div=>{
+        div.style.display = (div.dataset.mech===kind) ? '' : 'none';
+      });
+    };
+    typeSelect.addEventListener('change', applyMechVisibility);
+    applyMechVisibility();
+
+    addProductForm.addEventListener('submit', async e=>{
+      e.preventDefault();
+      const fd = new FormData(addProductForm);
+      const raw = Object.fromEntries(fd.entries());
+      const kind = mechKindForType(raw.type);
+      const payload = {
+        isin: raw.isin, name: raw.name, type: raw.type,
+        underlyings: raw.underlyings ? raw.underlyings.split(',').map(s=>s.trim()).filter(Boolean) : [],
+        coupon_pct: raw.coupon_pct===''? null : Number(raw.coupon_pct),
+        next_obs: raw.next_obs || null, maturity: raw.maturity || null,
+        mtm: raw.mtm===''? null : Number(raw.mtm),
+        reoffer: raw.reoffer===''? null : Number(raw.reoffer),
+        term_sheet_url: raw.term_sheet_url || null, prospectus_url: raw.prospectus_url || null,
+        barrier_pct: null, distance_pct: null, extra: {}
+      };
+      if(kind==='barrier'){
+        payload.barrier_pct = raw.barrier_pct===''? null : Number(raw.barrier_pct);
+        payload.distance_pct = raw.distance_pct===''? null : Number(raw.distance_pct);
+      } else if(kind==='range'){
+        payload.extra = {
+          underlying_rate: raw.underlying_rate || null,
+          lower_range_pct: raw.lower_range_pct===''? null : Number(raw.lower_range_pct),
+          upper_range_pct: raw.upper_range_pct===''? null : Number(raw.upper_range_pct)
+        };
+      }
+      const { error } = await sb.from('products').insert(payload);
+      if(error) return toast('Error: '+error.message);
+      toast('Product saved.'); await loadEverything(); renderApp();
+    });
+  }
+
+  const addHoldingForm = document.getElementById('addHoldingForm');
+  if(addHoldingForm) addHoldingForm.addEventListener('submit', async e=>{
+    e.preventDefault();
+    const fd = new FormData(addHoldingForm);
+    const payload = Object.fromEntries(fd.entries());
+    payload.amount = Number(payload.amount);
+    if(payload.purchase_date==='') payload.purchase_date = null;
+    const { error } = await sb.from('holdings').insert(payload);
+    if(error) return toast('Error: '+error.message);
+    toast('Holding saved.'); await loadEverything(); renderApp();
+  });
+
+  const addHoldingFromClientForm = document.getElementById('addHoldingFromClientForm');
+  if(addHoldingFromClientForm) addHoldingFromClientForm.addEventListener('submit', async e=>{
+    e.preventDefault();
+    const fd = new FormData(addHoldingFromClientForm);
+    const payload = Object.fromEntries(fd.entries());
+    payload.amount = Number(payload.amount);
+    if(payload.purchase_date==='') payload.purchase_date = null;
+    const { error } = await sb.from('holdings').insert(payload);
+    if(error) return toast('Error: '+error.message);
+    toast('Holding saved.'); await loadEverything(); renderApp();
+  });
+
+  const addClientForm = document.getElementById('addClientForm');
+  if(addClientForm) addClientForm.addEventListener('submit', async e=>{
+    e.preventDefault();
+    const fd = new FormData(addClientForm);
+    const payload = Object.fromEntries(fd.entries());
+    payload.qualified = payload.qualified==='true';
+    ['risk_date','onboarded','next_review'].forEach(k=>{ if(payload[k]==='') payload[k]=null; });
+    if(payload.agent_id==='') delete payload.agent_id;
+    const { error } = await sb.from('clients').insert(payload);
+    if(error) return toast('Error: '+error.message);
+    toast('Client saved.'); await loadEverything(); renderApp();
+  });
+
+  const addDocForm = document.getElementById('addDocForm');
+  if(addDocForm) addDocForm.addEventListener('submit', async e=>{
+    e.preventDefault();
+    const fd = new FormData(addDocForm);
+    const { error } = await sb.from('client_documents').insert(Object.fromEntries(fd.entries()));
+    if(error) return toast('Error: '+error.message);
+    toast('Document added.'); await loadEverything(); renderApp();
+  });
+
+  document.querySelectorAll('[data-mark-signed]').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      const { error } = await sb.from('client_documents').update({ signed:true, signed_date:new Date().toISOString().slice(0,10) }).eq('id', btn.dataset.markSigned);
+      if(error) return toast('Error: '+error.message);
+      await loadEverything(); renderApp();
+    });
+  });
+
+  const addNoteForm = document.getElementById('addNoteForm');
+  if(addNoteForm) addNoteForm.addEventListener('submit', async e=>{
+    e.preventDefault();
+    const fd = new FormData(addNoteForm);
+    const { error } = await sb.from('client_notes').insert(Object.fromEntries(fd.entries()));
+    if(error) return toast('Error: '+error.message);
+    toast('Note added.'); await loadEverything(); renderApp();
+  });
+
+  document.querySelectorAll('[data-doc]').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      const url = prompt('Paste the URL for this document:');
+      if(!url) return;
+      const field = btn.dataset.doc==='term' ? 'term_sheet_url' : 'prospectus_url';
+      const id = parseHash().id;
+      const { error } = await sb.from('products').update({ [field]: url }).eq('id', id);
+      if(error) return toast('Error: '+error.message);
+      toast('Saved.'); await loadEverything(); renderApp();
+    });
+  });
+}
+
+/* ================= MAIN RENDER DISPATCH ================= */
+function render(){
+  if(!State.session){ renderLogin(); return; }
+  if(!State.profile){ document.getElementById('root').innerHTML = '<div class="loading">Loading your profile…</div>'; return; }
+  renderShell();
+}
+
+checkSession();
+</script>
+</body>
+</html>
