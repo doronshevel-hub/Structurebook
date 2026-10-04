@@ -126,6 +126,35 @@
   .auth-card input { font-family:var(--font-sans); font-size:14px; padding:9px 10px; border-radius:6px; border:1px solid var(--border); background:var(--bg); color:var(--ink); }
   .auth-msg { font-size:12.5px; color:var(--ink-soft); margin-top:10px; min-height:16px; }
   .loading { padding:40px; text-align:center; color:var(--ink-soft); }
+  .badge.stage { background:var(--surface-alt); color:var(--ink); }
+  .badge.declined { background:var(--red-bg); color:var(--red); }
+  .badge.dnc { background:var(--red); color:#fff; }
+  .kanban { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(190px,1fr); gap:10px; overflow-x:auto; padding-bottom:6px; margin-bottom:20px; }
+  .kcol { background:var(--surface-alt); border-radius:8px; padding:10px; min-height:110px; }
+  .kcol h3 { font-size:12.5px; font-weight:600; margin:0 0 8px; display:flex; justify-content:space-between; color:var(--ink-soft); }
+  .kcard { background:var(--surface); border:1px solid var(--border); border-radius:6px; padding:8px 10px; margin-bottom:7px; cursor:pointer; font-size:13px; }
+  .kcard:hover { border-color:var(--accent); }
+  .kcard .meta { font-size:11.5px; color:var(--ink-soft); margin-top:2px; }
+  .kempty { font-size:12px; color:var(--ink-soft); padding:4px 2px; }
+  .overdue { color:var(--red) !important; font-weight:500; }
+  .ok-text { color:var(--green); }
+  .issues { margin:0; padding-left:18px; font-size:13.5px; }
+  .issues li { margin-bottom:3px; }
+  .formgrid label.check { flex-direction:row; align-items:center; gap:8px; color:var(--ink); font-size:13px; }
+  .formgrid fieldset { grid-column:1 / -1; border:none; border-top:1px solid var(--border); padding:10px 0 0; margin:4px 0 0; display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; }
+  .formgrid fieldset legend { font-size:12.5px; font-weight:600; color:var(--ink); padding-right:8px; }
+  .db-banner { background:var(--red-bg); color:var(--red); border:1px solid var(--border); border-radius:6px; padding:10px 14px; font-size:13px; margin-bottom:16px; }
+  .int-flags { display:flex; gap:6px; flex-wrap:wrap; margin-top:4px; }
+  .head-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:16px; }
+  .inline-form { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .inline-form select, .inline-form input { font-family:var(--font-sans); font-size:13px; padding:7px 9px; border-radius:5px; border:1px solid var(--border); background:var(--bg); color:var(--ink); }
+  .section-title { display:flex; align-items:baseline; justify-content:space-between; gap:10px; }
+  .main { min-width:0; }
+  @media (max-width: 780px) {
+    .rail { display:none; border-right:none; border-bottom:1px solid var(--border); }
+    .rail.open { display:flex; }
+    .main { padding:16px 14px 60px; }
+  }
 </style>
 </head>
 <body>
@@ -139,7 +168,7 @@ const SUPABASE_KEY = 'sb_publishable_O7esUCmopNujHXem884nmw_ioiwHyqQ';
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 /* ================= STATE ================= */
-const State = { session:null, profile:null, products:[], clients:[], agents:[], search:'', filter:'all', alertDays:14 };
+const State = { session:null, profile:null, products:[], clients:[], agents:[], stages:[], docTypes:[], loadError:null, search:'', filter:'all', contactFilter:'all', alertDays:14 };
 
 /* ================= PRODUCT TYPES & MECHANICS ================= */
 // Add new type names here as new product styles come up — the form and
@@ -151,6 +180,59 @@ function mechKindForType(type){
   return 'barrier'; // Autocallable, Autocallable with Memory, Twin-Win, and similar knock-in structures
 }
 
+/* ================= CRM REFERENCE DATA ================= */
+const CHANNELS = [['call','Call'],['meeting','Meeting'],['whatsapp','WhatsApp'],['email','Email'],['video','Video call'],['in_person','In person'],['other','Other']];
+const CLASSES = [['introduction','General introduction'],['relationship','Relationship discussion'],['product_discussion','Product-specific discussion'],['offer','Offer'],['follow_up','Follow-up'],['order','Order'],['post_trade','Post-trade service']];
+const PRODUCT_CLASSES = ['product_discussion','offer','order'];
+const LEAD_SOURCES = ['Referral','Hasee PVT','Existing client','Event','Inbound','Other'];
+const optLabel = (list, v) => (list.find(x=>x[0]===v)||[v,v||'—'])[1];
+
+// Client fields drive the add form, the edit form and the client page.
+// [key, label, type, group, options]. add:true = shown on the quick "Add contact" form.
+const CLIENT_FIELDS = [
+  {k:'entity_type', l:'Person or entity', t:'select', g:'contact', o:[['person','Person'],['entity','Entity']], add:true},
+  {k:'name', l:'Name', t:'text', g:'contact', add:true, req:true},
+  {k:'legal_name', l:'Legal entity name', t:'text', g:'contact'},
+  {k:'phone', l:'Mobile', t:'text', g:'contact', add:true},
+  {k:'alt_phone', l:'Alternate phone', t:'text', g:'contact'},
+  {k:'email', l:'Email', t:'email', g:'contact', add:true},
+  {k:'address', l:'Address', t:'text', g:'contact'},
+  {k:'city', l:'City', t:'text', g:'contact', add:true},
+  {k:'country', l:'Country', t:'text', g:'contact'},
+  {k:'preferred_language', l:'Preferred language', t:'text', g:'contact', add:true},
+  {k:'preferred_contact', l:'Preferred contact method', t:'select', g:'contact', o:[['','—'],...CHANNELS], add:true},
+  {k:'lead_source', l:'Lead source', t:'list', g:'relationship', o:LEAD_SOURCES, add:true},
+  {k:'referrer', l:'Referred by', t:'text', g:'relationship', add:true},
+  {k:'referral_date', l:'Referral date', t:'date', g:'relationship'},
+  {k:'agent_id', l:'Relationship owner', t:'agent', g:'relationship', add:true},
+  {k:'next_action', l:'Next action', t:'text', g:'relationship', add:true},
+  {k:'next_action_date', l:'Next action date', t:'date', g:'relationship', add:true},
+  {k:'investable_assets_band', l:'Approx. investable assets', t:'select', g:'investment', o:[['','—'],['<1M','Under 1M'],['1-5M','1M – 5M'],['5-20M','5M – 20M'],['>20M','Over 20M']]},
+  {k:'expected_investment', l:'Expected investment size', t:'number', g:'investment'},
+  {k:'base_currency', l:'Base currency', t:'select', g:'investment', o:[['USD','USD'],['EUR','EUR'],['GBP','GBP'],['CHF','CHF'],['ILS','ILS']]},
+  {k:'investment_objectives', l:'Objectives', t:'text', g:'investment'},
+  {k:'investment_horizon', l:'Horizon', t:'text', g:'investment'},
+  {k:'sp_experience', l:'Structured-product experience', t:'select', g:'investment', o:[['','—'],['none','None'],['some','Some'],['extensive','Extensive']]},
+  {k:'loss_capacity', l:'Loss capacity', t:'select', g:'investment', o:[['','—'],['low','Low'],['medium','Medium'],['high','High']]},
+  {k:'risk_profile', l:'Risk profile', t:'select', g:'investment', o:[['','—'],['Conservative','Conservative'],['Balanced','Balanced'],['Growth','Growth'],['Aggressive','Aggressive']]},
+  {k:'risk_date', l:'Risk profile determined', t:'date', g:'investment'},
+  {k:'risk_notes', l:'Risk assessment notes', t:'textarea', g:'investment'},
+  {k:'qualified', l:'Qualified investor', t:'bool', g:'qualification', add:true},
+  {k:'qi_test', l:'Legal test used', t:'text', g:'qualification'},
+  {k:'qi_verified_date', l:'Verified on', t:'date', g:'qualification'},
+  {k:'qi_expiry_date', l:'Evidence review / expiry', t:'date', g:'qualification'},
+  {k:'qi_reviewer', l:'Verified by', t:'text', g:'qualification'},
+  {k:'nationality', l:'Nationality', t:'text', g:'onboarding'},
+  {k:'tax_residency', l:'Tax residency', t:'text', g:'onboarding'},
+  {k:'id_reference', l:'ID / registration reference', t:'text', g:'onboarding'},
+  {k:'onboarded', l:'Onboarded', t:'date', g:'onboarding'},
+  {k:'next_review', l:'Annual review due', t:'date', g:'onboarding'},
+  {k:'marketing_consent', l:'Marketing consent', t:'bool', g:'privacy', add:true},
+  {k:'consent_date', l:'Consent date', t:'date', g:'privacy'},
+  {k:'dnc', l:'Do not contact', t:'bool', g:'privacy'},
+];
+const FIELD_GROUPS = [['contact','Contact'],['relationship','Relationship'],['investment','Investment profile'],['qualification','Qualified-investor status'],['onboarding','Onboarding'],['privacy','Privacy & consent']];
+
 /* ================= HELPERS ================= */
 function esc(s){ return (s==null?'':String(s)).replace(/[&<>]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
 function fmtDate(s){ if(!s) return '—'; const d=new Date(s+'T00:00:00'); return d.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}); }
@@ -160,6 +242,71 @@ function pct(n){ return n==null?'—':n+'%'; }
 let toastTimer;
 function toast(msg){ const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove('show'),2400); }
 function isAdmin(){ return State.profile && State.profile.role==='admin'; }
+const todayISO = () => new Date().toISOString().slice(0,10);
+function fmtDateTime(s){ if(!s) return '—'; const d=new Date(s); return d.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'})+' '+d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}); }
+function stageOf(code){ return State.stages.find(s=>s.code===code) || {code, label:code||'—', sort_order:0, in_funnel:false}; }
+function stageBadge(code){
+  const s = stageOf(code);
+  const cls = code==='executed' ? 'live' : code==='declined' ? 'declined' : (s.sort_order>=40 && s.sort_order<70) ? 'watch' : 'stage';
+  return `<span class="badge ${cls}">${esc(s.label)}</span>`;
+}
+function isInvestor(c){ return c.lifecycle_stage==='executed' || c.lifecycle_stage==='matured'; }
+function isProspect(c){ const s=stageOf(c.lifecycle_stage); return s.in_funnel && s.sort_order<70; }
+function ownerName(id){
+  if(!id) return 'Unassigned';
+  if(State.profile && id===State.profile.id) return State.profile.name;
+  const a = State.agents.find(x=>x.id===id); return a ? a.name : 'Colleague';
+}
+function productName(id){ const p=State.products.find(x=>x.id===id); return p ? p.name : 'Product'; }
+function clientMatches(c,q){ if(!q) return true; return [c.name,c.legal_name,c.email,c.phone,c.referrer,c.city].some(v=>v && String(v).toLowerCase().includes(q)); }
+function complianceFor(c){
+  const today = todayISO(); const docs = c.client_documents||[]; const issues = [];
+  State.docTypes.filter(t=>t.required_for_onboarding && t.is_active!==false).forEach(t=>{
+    if(!docs.some(d=>d.doc_type===t.code && d.signed)) issues.push(t.label+' not signed');
+  });
+  if(c.qualified && !c.qi_verified_date) issues.push('Qualified status not verified');
+  if(c.qualified && c.qi_expiry_date && c.qi_expiry_date<today) issues.push('Qualified-investor evidence past review date');
+  if(c.next_review && c.next_review<today) issues.push('Annual review overdue');
+  return issues;
+}
+function livePositions(c){ return (c.holdings||[]).filter(h=>h.products && !h.products.matured); }
+function fieldInput(f, v){
+  const name = `name="${f.k}"`; v = v==null ? '' : v;
+  const wide = f.t==='textarea' ? ' style="grid-column:1/-1;"' : '';
+  let input;
+  if(f.t==='select') input = `<select ${name}>${f.o.map(([val,lab])=>`<option value="${esc(val)}" ${String(v)===val?'selected':''}>${esc(lab)}</option>`).join('')}</select>`;
+  else if(f.t==='bool') input = `<select ${name}><option value="false" ${v===true?'':'selected'}>No</option><option value="true" ${v===true?'selected':''}>Yes</option></select>`;
+  else if(f.t==='agent') input = State.agents.length ? `<select ${name}><option value="">Unassigned</option>${State.agents.map(a=>`<option value="${a.id}" ${v===a.id?'selected':''}>${esc(a.name)} (${esc(a.role)})</option>`).join('')}</select>` : `<input disabled value="${esc(ownerName(v))}">`;
+  else if(f.t==='list') input = `<input ${name} list="dl_${f.k}" value="${esc(v)}"><datalist id="dl_${f.k}">${f.o.map(o=>`<option value="${esc(o)}">`).join('')}</datalist>`;
+  else if(f.t==='textarea') input = `<textarea ${name}>${esc(v)}</textarea>`;
+  else input = `<input ${name} type="${f.t==='number'?'number':f.t}" ${f.t==='number'?'step="any"':''} value="${esc(v)}" ${f.req?'required':''}>`;
+  return `<label${wide}>${esc(f.l)}${input}</label>`;
+}
+function fieldDisplay(f, c){
+  const v = c[f.k];
+  let out;
+  if(v==null || v==='') out = '—';
+  else if(f.t==='bool') out = v ? 'Yes' : 'No';
+  else if(f.t==='date') out = fmtDate(v);
+  else if(f.t==='agent') out = ownerName(v);
+  else if(f.t==='select') out = optLabel(f.o, v);
+  else if(f.t==='number') out = Number(v).toLocaleString('en-US');
+  else out = v;
+  return `<div${f.t==='textarea'?' style="grid-column:1/-1;"':''}><div class="field-l">${esc(f.l)}</div><div class="field-v">${esc(out)}</div></div>`;
+}
+function collectClientPayload(form){
+  const raw = Object.fromEntries(new FormData(form).entries()); const out = {};
+  CLIENT_FIELDS.forEach(f=>{
+    if(!(f.k in raw)) return;
+    let v = raw[f.k];
+    if(f.t==='bool') v = v==='true';
+    else if(f.t==='number') v = v==='' ? null : Number(v);
+    else v = v==='' ? null : v;
+    out[f.k] = v;
+  });
+  if(raw.lifecycle_stage) out.lifecycle_stage = raw.lifecycle_stage;
+  return out;
+}
 
 function productStatus(p){
   if(p.matured) return 'matured';
@@ -210,15 +357,18 @@ async function loadEverything(){
   const { data: profile } = await sb.from('profiles').select('*').eq('id', uid).single();
   State.profile = profile;
 
-  const { data: products } = await sb.from('products')
-    .select('*, holdings(id, amount, currency, purchase_date, clients(id, name, agent_id))')
-    .order('created_at', { ascending: false });
-  State.products = products || [];
-
-  const { data: clients } = await sb.from('clients')
-    .select('*, client_documents(*), client_notes(*), holdings(id, amount, currency, purchase_date, products(id, name))')
-    .order('created_at', { ascending: false });
-  State.clients = clients || [];
+  const [prodRes, cliRes, stRes, dtRes] = await Promise.all([
+    sb.from('products').select('*, holdings(id, amount, currency, purchase_date, clients(id, name, agent_id))').order('created_at', { ascending: false }),
+    sb.from('clients').select('*, client_documents(*), interactions(*), client_stage_history(*), holdings(id, amount, currency, purchase_date, products(id, name, matured, next_obs, maturity))').order('created_at', { ascending: false }),
+    sb.from('lifecycle_stages').select('*').order('sort_order'),
+    sb.from('document_types').select('*').order('sort_order')
+  ]);
+  State.products = prodRes.data || [];
+  State.clients = cliRes.data || [];
+  State.stages = stRes.data || [];
+  State.docTypes = dtRes.data || [];
+  const err = cliRes.error || stRes.error || dtRes.error;
+  State.loadError = err ? err.message : null;
 
   if(State.profile && State.profile.role==='admin'){
     const { data: agents } = await sb.from('profiles').select('*').order('name');
@@ -292,8 +442,10 @@ function renderShell(){
       <div class="rail" id="rail">
         <div class="brand">Structured Book<small>${esc(State.profile.role==='admin'?'Admin view':'Agent view')}</small></div>
         <div class="nav" id="nav">
-          <a href="#dashboard" data-r="dashboard">Dashboard</a>
-          <a href="#clients" data-r="clients">Clients</a>
+          <a href="#dashboard" data-r="dashboard">Live book</a>
+          <a href="#pipeline" data-r="pipeline">Pipeline</a>
+          <a href="#investors" data-r="investors">Investors</a>
+          <a href="#clients" data-r="clients">All contacts</a>
         </div>
         <div class="rail-foot">Signed in as ${esc(State.profile.name)}</div>
       </div>
@@ -303,7 +455,7 @@ function renderShell(){
             <button class="menu-btn" id="menuBtn">☰</button>
             <div class="search">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-              <input id="searchInput" placeholder="Search product, ISIN, client…">
+              <input id="searchInput" placeholder="Search product, ISIN, client, email, phone…">
             </div>
           </div>
           <div class="who"><b>${esc(State.profile.name)}</b><button class="btn" id="signOutBtn">Sign out</button></div>
@@ -487,82 +639,191 @@ function renderProduct(id){
   `;
 }
 
-function renderClients(){
-  let clients = State.clients;
-  const q = State.search.trim().toLowerCase();
-  if(q) clients = clients.filter(c=>c.name.toLowerCase().includes(q));
-  const rows = clients.map(c=>{
-    const total = c.holdings.reduce((s,h)=>s+Number(h.amount),0);
-    return `<tr data-go="client/${c.id}">
-      <td>${esc(c.name)}</td><td class="num">${c.holdings.length}</td><td class="num">${money(total)}</td>
-      <td>${c.qualified?'<span class="badge live">Qualified</span>':'<span class="badge watch">Retail-only</span>'}</td>
-    </tr>`;
-  }).join('') || `<tr><td colspan="4" style="color:var(--ink-soft); white-space:normal;">No clients yet.</td></tr>`;
+function kcard(c){
+  const od = c.next_action_date && c.next_action_date < todayISO();
+  return `<div class="kcard" data-go="client/${c.id}">
+    <div>${esc(c.name)}${c.dnc?' <span class="badge dnc">DNC</span>':''}</div>
+    <div class="meta">${esc(ownerName(c.agent_id))} · last contact ${c.last_contact_date?fmtDate(c.last_contact_date):'none yet'}</div>
+    ${c.next_action?`<div class="meta ${od?'overdue':''}">${esc(c.next_action)}${c.next_action_date?' · '+fmtDate(c.next_action_date):''}</div>`:''}
+  </div>`;
+}
 
+function renderPipeline(){
+  const q = State.search.trim().toLowerCase();
+  const all = State.clients.filter(c=>clientMatches(c,q));
+  const today = todayISO();
+  const funnel = State.stages.filter(s=>s.in_funnel && s.sort_order<70 && s.is_active!==false);
+  const prospects = all.filter(isProspect);
+  const investors = all.filter(isInvestor);
+  const followups = all.filter(c=>c.next_action_date && c.lifecycle_stage!=='declined' && !c.dnc).sort((a,b)=>a.next_action_date.localeCompare(b.next_action_date));
+  const overdue = followups.filter(c=>c.next_action_date<today);
+  const gaps = all.filter(c=>stageOf(c.lifecycle_stage).sort_order>=40 && c.lifecycle_stage!=='declined')
+                  .map(c=>({c, issues:complianceFor(c)})).filter(x=>x.issues.length);
+
+  const cols = funnel.map(st=>{
+    const cs = prospects.filter(c=>c.lifecycle_stage===st.code);
+    return `<div class="kcol"><h3><span>${esc(st.label)}</span><span class="num">${cs.length}</span></h3>${cs.map(kcard).join('') || '<div class="kempty">No one here</div>'}</div>`;
+  }).join('');
+
+  const fuRows = followups.slice(0,15).map(c=>`<tr data-go="client/${c.id}">
+      <td>${esc(c.name)}</td><td>${stageBadge(c.lifecycle_stage)}</td><td class="wrap">${esc(c.next_action||'Follow up')}</td>
+      <td class="num ${c.next_action_date<today?'overdue':''}">${fmtDate(c.next_action_date)}</td><td>${esc(ownerName(c.agent_id))}</td></tr>`).join('')
+    || `<tr><td colspan="5" style="color:var(--ink-soft); white-space:normal;">No follow-ups scheduled. Set a next action when you log an interaction.</td></tr>`;
+
+  const gapRows = gaps.map(({c,issues})=>`<a class="alert-row" href="#client/${c.id}">
+      <span>${esc(c.name)} <span class="subtle">— ${esc(issues.join('; '))}</span></span>
+      <span class="alert-tag" style="background:var(--red-bg); color:var(--red)">${issues.length}</span></a>`).join('')
+    || `<div class="alert-empty">No compliance gaps for offerees or investors.</div>`;
+
+  return `
+    <h1>Pipeline</h1>
+    <div class="subtle" style="margin-bottom:16px;">Everyone you have spoken to, from first referral to order. Investors who have bought sit under Investors.</div>
+    <div class="stat-strip">
+      <div class="stat" data-go="clients"><div class="n">${prospects.length}</div><div class="l">People spoken to / prospects</div></div>
+      <div class="stat" data-go="investors"><div class="n">${investors.length}</div><div class="l">Executed investors</div></div>
+      <div class="stat"><div class="n ${overdue.length?'overdue':''}">${overdue.length}</div><div class="l">Follow-ups overdue</div></div>
+      <div class="stat"><div class="n ${gaps.length?'overdue':''}">${gaps.length}</div><div class="l">Compliance gaps</div></div>
+    </div>
+    <div class="kanban">${cols}</div>
+    <h2>Follow-ups</h2>
+    <div class="table-wrap" style="margin-bottom:20px;"><table><thead><tr><th>Client</th><th>Stage</th><th class="wrap">Next action</th><th>Due</th><th>Owner</th></tr></thead><tbody>${fuRows}</tbody></table></div>
+    <div class="alerts"><div class="alert-head"><h2>Compliance gaps</h2><span class="subtle">Offerees and investors missing required documents or reviews</span></div>${gapRows}</div>
+  `;
+}
+
+function renderInvestors(){
+  const q = State.search.trim().toLowerCase();
+  const list = State.clients.filter(isInvestor).filter(c=>clientMatches(c,q));
+  const today = todayISO();
+  const rows = list.map(c=>{
+    const live = livePositions(c);
+    const liveAmt = live.reduce((s,h)=>s+Number(h.amount),0);
+    const histAmt = (c.holdings||[]).reduce((s,h)=>s+Number(h.amount),0);
+    const dates = live.flatMap(h=>[h.products.next_obs, h.products.maturity]).filter(d=>d && d>=today).sort();
+    return `<tr data-go="client/${c.id}">
+      <td>${esc(c.name)}</td><td>${stageBadge(c.lifecycle_stage)}</td><td class="num">${live.length}</td>
+      <td class="num">${money(liveAmt)}</td><td class="num">${money(histAmt)}</td><td class="num">${dates.length?fmtDate(dates[0]):'—'}</td><td>${esc(ownerName(c.agent_id))}</td></tr>`;
+  }).join('') || `<tr><td colspan="7" style="color:var(--ink-soft); white-space:normal;">No investors yet. A client moves here automatically when a holding is recorded for them.</td></tr>`;
+  const liveTotal = list.reduce((s,c)=>s+livePositions(c).reduce((a,h)=>a+Number(h.amount),0),0);
+  return `
+    <h1>Investors</h1>
+    <div class="subtle" style="margin-bottom:16px;">Clients who have bought at least one product: ${list.filter(c=>c.lifecycle_stage==='executed').length} current, ${list.filter(c=>c.lifecycle_stage==='matured').length} former. Live notional ${money(liveTotal)}.</div>
+    <div class="table-wrap"><table><thead><tr><th>Name</th><th>Stage</th><th>Live positions</th><th>Live notional</th><th>All-time notional</th><th>Next product date</th><th>Owner</th></tr></thead><tbody>${rows}</tbody></table></div>
+  `;
+}
+
+function renderClients(){
+  const q = State.search.trim().toLowerCase();
+  const filters = [['all','All'],['prospects','Prospects'],['investors','Investors'],['declined','Declined'],['dnc','Do not contact']];
+  let clients = State.clients.filter(c=>clientMatches(c,q)).filter(c=>{
+    const f = State.contactFilter;
+    if(f==='prospects') return isProspect(c);
+    if(f==='investors') return isInvestor(c);
+    if(f==='declined') return c.lifecycle_stage==='declined';
+    if(f==='dnc') return c.dnc;
+    return true;
+  });
+  const today = todayISO();
+  const rows = clients.map(c=>`<tr data-go="client/${c.id}">
+      <td>${esc(c.name)}${c.dnc?' <span class="badge dnc">DNC</span>':''}</td><td>${stageBadge(c.lifecycle_stage)}</td><td>${esc(ownerName(c.agent_id))}</td>
+      <td class="num">${fmtDate(c.last_contact_date)}</td>
+      <td class="wrap ${c.next_action_date && c.next_action_date<today?'overdue':''}">${esc(c.next_action||'—')}${c.next_action_date?' · '+fmtDate(c.next_action_date):''}</td>
+      <td>${c.qualified?(c.qi_verified_date?'<span class="badge live">Qualified</span>':'<span class="badge watch">Qualified, unverified</span>'):'<span class="badge stage">Not qualified</span>'}</td>
+    </tr>`).join('') || `<tr><td colspan="6" style="color:var(--ink-soft); white-space:normal;">No contacts match. Add someone you've spoken to with the form above.</td></tr>`;
+
+  const addFields = CLIENT_FIELDS.filter(f=>f.add);
+  const moreFields = CLIENT_FIELDS.filter(f=>!f.add && f.g!=='privacy');
+  const stageOpts = State.stages.filter(s=>s.is_active!==false && !['executed','matured'].includes(s.code))
+    .map(s=>`<option value="${s.code}" ${s.code==='lead'?'selected':''}>${esc(s.label)}</option>`).join('');
   const addClientForm = isAdmin() ? `
     <details class="addform">
-      <summary>+ Add a client</summary>
+      <summary>+ Add a contact</summary>
       <form id="addClientForm">
         <div class="formgrid">
-          <label>Name<input name="name" required></label>
-          <label>Phone<input name="phone"></label>
-          <label>Email<input name="email" type="email"></label>
-          <label>Address<input name="address"></label>
-          <label>Agent<select name="agent_id">${State.agents.map(a=>`<option value="${a.id}">${esc(a.name)} (${a.role})</option>`).join('')}</select></label>
-          <label>Qualified investor<select name="qualified"><option value="true">Yes</option><option value="false">No</option></select></label>
-          <label>Nationality<input name="nationality"></label>
-          <label>Tax residency<input name="tax_residency"></label>
-          <label>Risk profile<select name="risk_profile"><option>Conservative</option><option>Balanced</option><option>Growth</option><option>Aggressive</option></select></label>
-          <label>Risk determined date<input name="risk_date" type="date"></label>
-          <label>Onboarded<input name="onboarded" type="date"></label>
-          <label>Next review<input name="next_review" type="date"></label>
-          <label style="grid-column:1/-1;">Risk notes<textarea name="risk_notes"></textarea></label>
+          ${addFields.map(f=>fieldInput(f, f.k==='entity_type'?'person':null)).join('')}
+          <label>Stage<select name="lifecycle_stage">${stageOpts}</select></label>
+          <details style="grid-column:1/-1;"><summary class="subtle" style="cursor:pointer;">More details (optional)</summary>
+            <div class="formgrid" style="margin-top:10px;">${moreFields.map(f=>fieldInput(f, f.k==='base_currency'?'USD':null)).join('')}</div>
+          </details>
         </div>
-        <button class="btn btn-primary" type="submit">Save client</button>
+        <button class="btn btn-primary" type="submit">Save contact</button>
+        <span class="subtle" style="margin-left:8px;">Only a name is required. Contacts start as leads and never count as investors until a holding is recorded.</span>
       </form>
     </details>` : '';
 
   return `
-    <h1>Clients</h1>
-    <div class="subtle" style="margin-bottom:16px;">${clients.length} client${clients.length===1?'':'s'} visible to you.</div>
-    ${isAdmin() && State.agents.length<=1 ? `<div class="agent-banner">No colleagues have created their login yet — have them use "Create account" on the sign-in screen, then they'll appear here as an Agent option.</div>` : ''}
+    <h1>All contacts</h1>
+    <div class="subtle" style="margin-bottom:16px;">${clients.length} contact${clients.length===1?'':'s'} shown.</div>
+    ${isAdmin() && State.agents.length<=1 ? `<div class="agent-banner">No colleagues have created their login yet — have them use "Create account" on the sign-in screen, then they'll appear as a relationship owner option.</div>` : ''}
+    <div class="chips">${filters.map(([k,l])=>`<div class="chip ${State.contactFilter===k?'active':''}" data-cfilter="${k}">${l}</div>`).join('')}</div>
     ${addClientForm}
-    <div class="table-wrap"><table><thead><tr><th>Name</th><th>Products held</th><th>Total invested</th><th>Investor status</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="table-wrap"><table><thead><tr><th>Name</th><th>Stage</th><th>Owner</th><th>Last contact</th><th class="wrap">Next action</th><th>Investor status</th></tr></thead><tbody>${rows}</tbody></table></div>
   `;
 }
 
 function renderClient(id){
   const c = State.clients.find(x=>x.id===id);
-  if(!c) return `<div class="panel">Client not found, or not visible to you. <a href="#clients">Back to clients</a></div>`;
-  const holdingRows = c.holdings.map(h=>`
-    <tr data-go="product/${h.products?h.products.id:''}">
-      <td>${esc(h.products?h.products.name:'—')}</td><td class="num">${money(h.amount,h.currency)}</td><td class="num">${fmtDate(h.purchase_date)}</td>
-    </tr>`).join('') || `<tr><td colspan="3" style="color:var(--ink-soft); white-space:normal;">No holdings on file.</td></tr>`;
+  if(!c) return `<div class="panel">Client not found, or not visible to you. <a href="#clients">Back to contacts</a></div>`;
+  const today = todayISO();
 
-  const docRows = (c.client_documents||[]).map(d=>`
-    <div class="doc-item"><div><div class="name">${esc(d.name)}</div>${d.signed_date?`<div class="meta num">Signed ${fmtDate(d.signed_date)}</div>`:''}</div>
-    ${d.signed ? `<span class="doc-ok">Signed ✓</span>` : (isAdmin() ? `<button class="doc-missing" data-mark-signed="${d.id}">Mark signed</button>` : `<span class="doc-missing">Missing</span>`)}</div>`).join('');
-
-  const addDocForm = isAdmin() ? `
-    <form id="addDocForm" style="display:flex; gap:8px; margin-top:10px;">
-      <input name="name" placeholder="Document name (e.g. KYC)" style="flex:1; font-family:var(--font-sans); font-size:13px; padding:7px 9px; border-radius:5px; border:1px solid var(--border); background:var(--bg); color:var(--ink);" required>
+  // Header + stage control
+  const stageForm = isAdmin() ? `
+    <form id="stageForm" class="inline-form">
+      <select name="lifecycle_stage">${State.stages.filter(s=>s.is_active!==false).map(s=>`<option value="${s.code}" ${s.code===c.lifecycle_stage?'selected':''}>${esc(s.label)}</option>`).join('')}</select>
+      <input name="status_reason" placeholder="Reason for change" style="min-width:200px;">
       <input type="hidden" name="client_id" value="${c.id}">
-      <button class="btn" type="submit">+ Add</button>
+      <button class="btn" type="submit">Change stage</button>
     </form>` : '';
 
-  const noteRows = (c.client_notes||[]).sort((a,b)=>new Date(b.note_date)-new Date(a.note_date)).map(n=>`
-    <div class="note"><div class="date">${fmtDate(n.note_date)}</div><div class="text">${esc(n.text)}</div></div>`).join('') || `<div class="subtle">No notes logged yet.</div>`;
+  // Grouped detail panels
+  const panel = (g, title) => `<div class="panel"><h2>${title}</h2><div class="grid2">${CLIENT_FIELDS.filter(f=>f.g===g).map(f=>fieldDisplay(f,c)).join('')}</div></div>`;
 
-  const addNoteForm = isAdmin() ? `
-    <form id="addNoteForm" style="margin-top:12px;">
+  // Compliance
+  const issues = complianceFor(c);
+  const reqDocs = State.docTypes.filter(t=>t.required_for_onboarding && t.is_active!==false).map(t=>{
+    const d = (c.client_documents||[]).find(x=>x.doc_type===t.code && x.signed);
+    return `<div><div class="field-l">${esc(t.label)}</div><div class="field-v ${d?'ok-text':'overdue'}">${d?'Signed '+fmtDate(d.signed_date)+(d.version?' (v'+esc(d.version)+')':''):'Missing'}</div></div>`;
+  }).join('');
+  const compliancePanel = `<div class="panel"><h2>Compliance</h2>
+    ${issues.length ? `<ul class="issues overdue" style="margin-bottom:14px;">${issues.map(i=>`<li>${esc(i)}</li>`).join('')}</ul>` : `<div class="ok-text" style="margin-bottom:14px;">No open compliance items.</div>`}
+    <div class="grid2">${reqDocs}${CLIENT_FIELDS.filter(f=>f.g==='qualification').map(f=>fieldDisplay(f,c)).join('')}</div></div>`;
+
+  // Edit form
+  const editForm = isAdmin() ? `
+    <details class="addform"><summary>Edit details</summary>
+      <form id="editClientForm" data-id="${c.id}">
+        <div class="formgrid">${FIELD_GROUPS.map(([g,label])=>`<fieldset><legend>${label}</legend>${CLIENT_FIELDS.filter(f=>f.g===g).map(f=>fieldInput(f,c[f.k])).join('')}</fieldset>`).join('')}</div>
+        <button class="btn btn-primary" type="submit">Save changes</button>
+      </form>
+    </details>` : '';
+
+  // Documents
+  const docRows = (c.client_documents||[]).sort((a,b)=>(a.doc_type||'').localeCompare(b.doc_type||'')).map(d=>{
+    const t = State.docTypes.find(x=>x.code===d.doc_type);
+    const meta = [t?t.label:null, d.version?'v'+d.version:null, d.effective_date?'effective '+fmtDate(d.effective_date):null, d.signed_date?'signed '+fmtDate(d.signed_date):null].filter(Boolean).join(' · ');
+    return `<div class="doc-item"><div><div class="name">${d.file_url?`<a href="${esc(d.file_url)}" target="_blank" rel="noopener">${esc(d.name)}</a>`:esc(d.name)}</div><div class="meta">${esc(meta)}</div></div>
+      ${d.signed ? `<span class="doc-ok">Signed ✓</span>` : (isAdmin() ? `<button class="doc-missing" data-mark-signed="${d.id}">Mark signed</button>` : `<span class="doc-missing">Unsigned</span>`)}</div>`;
+  }).join('') || `<div class="subtle">No documents on file.</div>`;
+  const addDocForm = isAdmin() ? `
+    <form id="addDocForm" style="margin-top:12px;">
       <div class="formgrid" style="margin-bottom:8px;">
-        <label>Date<input name="note_date" type="date" value="${new Date().toISOString().slice(0,10)}"></label>
-        <label style="grid-column:span 2;">Note<textarea name="text" required></textarea></label>
+        <label>Type<select name="doc_type">${State.docTypes.filter(t=>t.is_active!==false).map(t=>`<option value="${t.code}">${esc(t.label)}</option>`).join('')}</select></label>
+        <label>Name<input name="name" placeholder="e.g. Client agreement 2026" required></label>
+        <label>Version<input name="version" placeholder="e.g. 2.1"></label>
+        <label>Effective date<input name="effective_date" type="date"></label>
+        <label>Link to file<input name="file_url" placeholder="https://…"></label>
+        <label class="check"><input type="checkbox" name="signed"> Signed</label>
       </div>
       <input type="hidden" name="client_id" value="${c.id}">
-      <button class="btn" type="submit">+ Add note</button>
+      <button class="btn" type="submit">+ Add document</button>
     </form>` : '';
 
+  // Holdings (unchanged behaviour)
+  const holdingRows = (c.holdings||[]).map(h=>`
+    <tr data-go="product/${h.products?h.products.id:''}">
+      <td>${esc(h.products?h.products.name:'—')}</td><td class="num">${money(h.amount,h.currency)}</td><td class="num">${fmtDate(h.purchase_date)}</td>
+      <td>${h.products?(h.products.matured?'<span class="badge matured">Matured</span>':'<span class="badge live">Live</span>'):''}</td>
+    </tr>`).join('') || `<tr><td colspan="4" style="color:var(--ink-soft); white-space:normal;">No holdings on file.</td></tr>`;
   const addHoldingFromClientForm = isAdmin() ? `
     <details class="addform">
       <summary>+ Add a product for this client</summary>
@@ -575,30 +836,69 @@ function renderClient(id){
         </div>
         <input type="hidden" name="client_id" value="${c.id}">
         <button class="btn btn-primary" type="submit">Save holding</button>
+        <span class="subtle" style="margin-left:8px;">Saving a holding marks this client as an executed investor.</span>
       </form>
     </details>` : '';
 
+  // Interactions
+  const ints = (c.interactions||[]).slice().sort((a,b)=>new Date(b.occurred_at)-new Date(a.occurred_at));
+  const intRows = ints.map(i=>`
+    <div class="note">
+      <div class="date">${fmtDateTime(i.occurred_at)} · ${esc(optLabel(CHANNELS,i.channel))} · ${esc(optLabel(CLASSES,i.classification))} · ${esc(ownerName(i.owner_id))}</div>
+      ${i.product_id?`<div class="text"><a href="#product/${i.product_id}">${esc(productName(i.product_id))}</a></div>`:''}
+      <div class="text">${esc(i.summary||'')}</div>
+      <div class="int-flags">
+        ${i.detailed_info_provided?'<span class="badge watch">Detailed terms provided</span>':''}
+        ${i.legacy_note_id?'<span class="badge stage">Imported note</span>':''}
+        ${i.next_action?`<span class="badge stage">Next: ${esc(i.next_action)}${i.next_action_date?' · '+fmtDate(i.next_action_date):''}</span>`:''}
+      </div>
+    </div>`).join('') || `<div class="subtle">No interactions logged yet.</div>`;
+  const nowLocal = new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16);
+  const addIntForm = `
+    <form id="addIntForm" style="margin-top:14px;" data-dnc="${c.dnc?'1':''}">
+      <div class="formgrid" style="margin-bottom:8px;">
+        <label>When<input name="occurred_at" type="datetime-local" value="${nowLocal}" required></label>
+        <label>Channel<select name="channel">${CHANNELS.map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</select></label>
+        <label>Type<select name="classification" id="intClass">${CLASSES.map(([v,l])=>`<option value="${v}" ${v==='relationship'?'selected':''}>${l}</option>`).join('')}</select></label>
+        <label>Product<select name="product_id" id="intProduct"><option value="">None</option>${State.products.filter(p=>!p.matured).map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></label>
+        <label style="grid-column:1/-1;">Summary<textarea name="summary" required></textarea></label>
+        <label class="check" style="grid-column:1/-1;"><input type="checkbox" name="detailed" id="intDetailed"> Detailed product terms or financial information were given</label>
+        <label>Next action<input name="next_action" placeholder="e.g. Send term sheet"></label>
+        <label>Next action date<input name="next_action_date" type="date"></label>
+      </div>
+      <div class="subtle" id="intHint" style="margin-bottom:8px; display:none;">Product-specific: pick the product. Giving detailed terms records this client as an Offeree.</div>
+      <input type="hidden" name="client_id" value="${c.id}">
+      <button class="btn btn-primary" type="submit">Log interaction</button>
+    </form>`;
+
+  // Stage history
+  const hist = (c.client_stage_history||[]).slice().sort((a,b)=>new Date(b.changed_at)-new Date(a.changed_at)).map(h=>`
+    <div class="note"><div class="date">${fmtDateTime(h.changed_at)}</div>
+    <div class="text">${h.from_stage?esc(stageOf(h.from_stage).label)+' → ':''}${esc(stageOf(h.to_stage).label)}${h.reason?` <span class="subtle">— ${esc(h.reason)}</span>`:''}</div></div>`).join('') || `<div class="subtle">No stage changes recorded.</div>`;
+
   return `
-    <div class="breadcrumb"><a href="#clients">Clients</a> / ${esc(c.name)}</div>
+    <div class="breadcrumb"><a href="#clients">All contacts</a> / ${esc(c.name)}</div>
     <h1>${esc(c.name)}</h1>
-    <div class="subtle" style="margin-bottom:16px;">${c.qualified?'Qualified investor':'Retail-eligible only'}</div>
-    <div class="panel"><div class="grid2">
-      <div><div class="field-l">Phone</div><div class="field-v num">${esc(c.phone||'—')}</div></div>
-      <div><div class="field-l">Email</div><div class="field-v">${esc(c.email||'—')}</div></div>
-      <div><div class="field-l">Address</div><div class="field-v">${esc(c.address||'—')}</div></div>
-      <div><div class="field-l">Nationality / tax residency</div><div class="field-v">${esc(c.nationality||'—')} / ${esc(c.tax_residency||'—')}</div></div>
-      <div><div class="field-l">Onboarded</div><div class="field-v num">${fmtDate(c.onboarded)}</div></div>
-      <div><div class="field-l">Next review due</div><div class="field-v num">${fmtDate(c.next_review)}</div></div>
-    </div></div>
-    <div class="panel"><h2>Risk profile</h2><div class="grid2">
-      <div><div class="field-l">Profile</div><div class="field-v">${esc(c.risk_profile||'—')}</div></div>
-      <div><div class="field-l">Determined</div><div class="field-v num">${fmtDate(c.risk_date)}</div></div>
-    </div><div class="field-l" style="margin-top:12px;">Notes from assessment</div><div class="field-v">${esc(c.risk_notes||'—')}</div></div>
-    <div class="panel"><h2>Documents</h2><div class="doc-list">${docRows}</div>${addDocForm}</div>
+    <div class="head-row">
+      ${stageBadge(c.lifecycle_stage)}
+      ${c.qualified?(c.qi_verified_date?'<span class="badge live">Qualified investor</span>':'<span class="badge watch">Qualified, unverified</span>'):'<span class="badge stage">Not qualified</span>'}
+      ${c.dnc?'<span class="badge dnc">Do not contact</span>':''}
+      <span class="subtle">Owner: ${esc(ownerName(c.agent_id))}${c.stage_changed_at?' · in stage since '+fmtDate(c.stage_changed_at.slice(0,10)):''}</span>
+    </div>
+    ${stageForm ? `<div class="panel">${stageForm}</div>` : ''}
+    ${editForm}
+    <div class="panel"><div class="section-title"><h2>Interactions</h2><span class="subtle">${ints.length} logged</span></div><div class="notes-list">${intRows}</div>${addIntForm}</div>
+    ${compliancePanel}
+    ${panel('contact','Contact')}
+    ${panel('relationship','Relationship')}
     <h2>Holdings</h2>
     ${addHoldingFromClientForm}
-    <div class="table-wrap" style="margin-bottom:18px;"><table><thead><tr><th>Product</th><th>Amount</th><th>Purchase date</th></tr></thead><tbody>${holdingRows}</tbody></table></div>
-    <div class="panel"><h2>Notes &amp; communication log</h2><div class="notes-list">${noteRows}</div>${addNoteForm}</div>
+    <div class="table-wrap" style="margin-bottom:18px;"><table><thead><tr><th>Product</th><th>Amount</th><th>Purchase date</th><th>Status</th></tr></thead><tbody>${holdingRows}</tbody></table></div>
+    <div class="panel"><h2>Documents</h2><div class="doc-list">${docRows}</div>${addDocForm}</div>
+    ${panel('investment','Investment profile')}
+    ${panel('onboarding','Onboarding')}
+    ${panel('privacy','Privacy & consent')}
+    <div class="panel"><h2>Stage history</h2><div class="notes-list">${hist}</div></div>
   `;
 }
 
@@ -611,9 +911,13 @@ function renderApp(){
   if(r.view==='product' && r.id) app.innerHTML = renderProduct(r.id);
   else if(r.view==='client' && r.id) app.innerHTML = renderClient(r.id);
   else if(r.view==='clients') app.innerHTML = renderClients();
+  else if(r.view==='pipeline') app.innerHTML = renderPipeline();
+  else if(r.view==='investors') app.innerHTML = renderInvestors();
   else app.innerHTML = renderDashboard();
+  if(State.loadError) app.insertAdjacentHTML('afterbegin', `<div class="db-banner">The database hasn't been updated for the new CRM features yet. Run phase1_core_crm.sql in the Supabase SQL editor, then reload. (${esc(State.loadError)})</div>`);
 
-  document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('active', a.dataset.r===r.view || (a.dataset.r==='dashboard' && r.view==='product')));
+  document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('active', a.dataset.r===r.view || (a.dataset.r==='dashboard' && r.view==='product') || (a.dataset.r==='clients' && r.view==='client')));
+  document.querySelectorAll('.chip[data-cfilter]').forEach(el=>el.addEventListener('click', ()=>{ State.contactFilter=el.dataset.cfilter; renderApp(); }));
   const si = document.getElementById('searchInput'); if(si) si.value = State.search;
 
   document.querySelectorAll('[data-go]').forEach(el=>el.addEventListener('click', ()=>{ location.hash = el.dataset.go; }));
@@ -694,21 +998,68 @@ function wireForms(){
   const addClientForm = document.getElementById('addClientForm');
   if(addClientForm) addClientForm.addEventListener('submit', async e=>{
     e.preventDefault();
-    const fd = new FormData(addClientForm);
-    const payload = Object.fromEntries(fd.entries());
-    payload.qualified = payload.qualified==='true';
-    ['risk_date','onboarded','next_review'].forEach(k=>{ if(payload[k]==='') payload[k]=null; });
-    if(payload.agent_id==='') delete payload.agent_id;
-    const { error } = await sb.from('clients').insert(payload);
+    const payload = collectClientPayload(addClientForm);
+    if(!payload.agent_id) delete payload.agent_id;
+    const { data, error } = await sb.from('clients').insert(payload).select('id').single();
     if(error) return toast('Error: '+error.message);
-    toast('Client saved.'); await loadEverything(); renderApp();
+    toast('Contact saved.'); await loadEverything(); location.hash = 'client/'+data.id; renderApp();
   });
+
+  const editClientForm = document.getElementById('editClientForm');
+  if(editClientForm) editClientForm.addEventListener('submit', async e=>{
+    e.preventDefault();
+    const payload = collectClientPayload(editClientForm);
+    if(!payload.name) return toast('Name is required.');
+    const { error } = await sb.from('clients').update(payload).eq('id', editClientForm.dataset.id);
+    if(error) return toast('Error: '+error.message);
+    toast('Changes saved.'); await loadEverything(); renderApp();
+  });
+
+  const stageForm = document.getElementById('stageForm');
+  if(stageForm) stageForm.addEventListener('submit', async e=>{
+    e.preventDefault();
+    const raw = Object.fromEntries(new FormData(stageForm).entries());
+    const c = State.clients.find(x=>x.id===raw.client_id);
+    if(c && c.lifecycle_stage===raw.lifecycle_stage) return toast('That is already the current stage.');
+    if(!raw.status_reason.trim()) return toast('Add a short reason for the stage change.');
+    if(c && isInvestor(c) && !isInvestor({lifecycle_stage:raw.lifecycle_stage}) && !confirm('This client has bought before. Move them out of Investors anyway? Their history is kept.')) return;
+    const { error } = await sb.from('clients').update({ lifecycle_stage: raw.lifecycle_stage, status_reason: raw.status_reason.trim() }).eq('id', raw.client_id);
+    if(error) return toast('Error: '+error.message);
+    toast('Stage changed.'); await loadEverything(); renderApp();
+  });
+
+  const addIntForm = document.getElementById('addIntForm');
+  if(addIntForm){
+    const cls = document.getElementById('intClass'), prod = document.getElementById('intProduct'), det = document.getElementById('intDetailed'), hint = document.getElementById('intHint');
+    const sync = ()=>{ const need = PRODUCT_CLASSES.includes(cls.value) || det.checked; prod.required = need; hint.style.display = need ? '' : 'none'; };
+    cls.addEventListener('change', sync); det.addEventListener('change', sync); sync();
+    addIntForm.addEventListener('submit', async e=>{
+      e.preventDefault();
+      const raw = Object.fromEntries(new FormData(addIntForm).entries());
+      const detailed = raw.detailed==='on';
+      if((PRODUCT_CLASSES.includes(raw.classification) || detailed) && !raw.product_id) return toast('Pick the product discussed — product-specific interactions need a product.');
+      if(addIntForm.dataset.dnc && !confirm('This contact is marked Do not contact. Log the interaction anyway?')) return;
+      const payload = {
+        client_id: raw.client_id, occurred_at: new Date(raw.occurred_at).toISOString(),
+        channel: raw.channel, classification: raw.classification, product_id: raw.product_id || null,
+        summary: raw.summary, detailed_info_provided: detailed, general_info_only: !detailed,
+        next_action: raw.next_action || null, next_action_date: raw.next_action_date || null,
+        owner_id: State.profile.id
+      };
+      const { error } = await sb.from('interactions').insert(payload);
+      if(error) return toast('Error: '+error.message);
+      toast('Interaction logged.'); await loadEverything(); renderApp();
+    });
+  }
 
   const addDocForm = document.getElementById('addDocForm');
   if(addDocForm) addDocForm.addEventListener('submit', async e=>{
     e.preventDefault();
-    const fd = new FormData(addDocForm);
-    const { error } = await sb.from('client_documents').insert(Object.fromEntries(fd.entries()));
+    const raw = Object.fromEntries(new FormData(addDocForm).entries());
+    const payload = { client_id: raw.client_id, name: raw.name, doc_type: raw.doc_type, version: raw.version || null,
+      effective_date: raw.effective_date || null, file_url: raw.file_url || null, signed: raw.signed==='on',
+      signed_date: raw.signed==='on' ? todayISO() : null };
+    const { error } = await sb.from('client_documents').insert(payload);
     if(error) return toast('Error: '+error.message);
     toast('Document added.'); await loadEverything(); renderApp();
   });
@@ -719,15 +1070,6 @@ function wireForms(){
       if(error) return toast('Error: '+error.message);
       await loadEverything(); renderApp();
     });
-  });
-
-  const addNoteForm = document.getElementById('addNoteForm');
-  if(addNoteForm) addNoteForm.addEventListener('submit', async e=>{
-    e.preventDefault();
-    const fd = new FormData(addNoteForm);
-    const { error } = await sb.from('client_notes').insert(Object.fromEntries(fd.entries()));
-    if(error) return toast('Error: '+error.message);
-    toast('Note added.'); await loadEverything(); renderApp();
   });
 
   document.querySelectorAll('[data-doc]').forEach(btn=>{
