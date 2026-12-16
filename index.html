@@ -374,6 +374,11 @@ async function loadEverything(){
     sb.from('document_types').select('*').order('sort_order')
   ]);
   State.products = prodRes.data || [];
+  const todayISO = new Date().toISOString().slice(0,10);
+  State.products.forEach(p=>{
+    const obs = p.extra && p.extra.observation_dates;
+    if(Array.isArray(obs) && obs.length){ const nx = obs.find(d=>d>=todayISO); if(nx) p.next_obs = nx; }
+  });
   State.clients = cliRes.data || [];
   State.stages = stRes.data || [];
   State.docTypes = dtRes.data || [];
@@ -509,7 +514,7 @@ function renderDashboard(){
       <td class="num">${pct(p.coupon_pct)}</td>
       <td class="num">${fmtDate(p.next_obs)}</td>
       <td class="num">${fmtDate(p.maturity)}</td>
-      <td class="num">${p.mtm!=null?Number(p.mtm).toFixed(2):'—'}</td>
+      <td class="num">${(()=>{ const l=liveInfo(p); if(!l) return '—'; return `<span style="${perfColor(l.worst_perf,p.barrier_pct)}">${l.worst_perf.toFixed(1)}%</span>${p.distance_pct!=null?`<div class="subtle" style="font-size:11.5px">${fmtPts(p.distance_pct)} to barrier</div>`:''}`; })()}</td>
       <td class="num">${p.holdings.length}</td>
       <td><span class="badge ${st}">${statusLabel(st)}</span></td>
     </tr>`;
@@ -572,12 +577,53 @@ function renderDashboard(){
     </div>
     ${addProductForm}
     <div class="table-wrap">
-      <table><thead><tr><th class="wrap">Product</th><th>Coupon</th><th>Next obs.</th><th>Maturity</th><th>MTM</th><th>Clients</th><th>Status</th></tr></thead>
+      <table><thead><tr><th class="wrap">Product</th><th>Coupon</th><th>Next obs.</th><th>Maturity</th><th>Worst-of</th><th>Clients</th><th>Status</th></tr></thead>
       <tbody>${rows}</tbody></table>
     </div>
   `;
 }
 
+function liveInfo(p){ return (p.extra && p.extra.live) || null; }
+function perfColor(v, barrier){ if(v==null) return ''; if(barrier!=null && v<barrier) return 'color:var(--red)'; if(barrier!=null && v<barrier+10) return 'color:var(--gold)'; return v>=100?'color:var(--green, #2e7d4f)':''; }
+function fmtPts(v){ return v==null?'—':(v>0?'+':'')+Number(v).toFixed(2)+' pts'; }
+function renderLivePanel(p){
+  const ex = p.extra || {}; const live = liveInfo(p);
+  if(!ex.initial_levels) return '';
+  const barrier = p.barrier_pct, cpnB = ex.coupon_barrier_pct;
+  const today = new Date().toISOString().slice(0,10);
+  const und = Object.keys(ex.initial_levels).map(t=>{
+    const u = live && live.underlyings && live.underlyings[t];
+    const isWorst = live && live.worst_ticker===t;
+    return `<tr${isWorst?' style="font-weight:600"':''}><td>${esc(t)}${isWorst?' <span class="badge watch" style="margin-left:6px">worst</span>':''}</td>
+      <td class="num">${Number(ex.initial_levels[t]).toFixed(2)}</td>
+      <td class="num">${u?Number(u.close).toFixed(2):'—'}</td>
+      <td class="num" style="${u?perfColor(u.perf,barrier):''}">${u?u.perf.toFixed(2)+'%':'—'}</td></tr>`;
+  }).join('');
+  const w = live ? live.worst_perf : null;
+  const asOf = live ? (Object.values(live.underlyings||{}).map(u=>u.date).sort().pop()) : null;
+  // next autocall
+  let ac = null;
+  if(ex.autocall_levels){ const d = Object.keys(ex.autocall_levels).sort().find(d=>d>=today); if(d) ac = {date:d, level:ex.autocall_levels[d]}; }
+  const kv = (l,v,style='') => `<div><div class="field-l">${l}</div><div class="field-v num" style="${style}">${v}</div></div>`;
+  const cells = [
+    kv('Worst-of performance', w!=null? w.toFixed(2)+'%'+(live.worst_ticker?' ('+esc(live.worst_ticker)+')':'') : '—', perfColor(w,barrier)),
+    kv(`Capital barrier ${barrier!=null?barrier+'%':''}`, w!=null&&barrier!=null? fmtPts(w-barrier) + (w>=barrier?' above':' — BELOW') : '—', perfColor(w,barrier)),
+    cpnB!=null ? kv(`Coupon barrier ${cpnB}%`, w!=null? fmtPts(w-cpnB) + (w>=cpnB?' · coupon would pay':' · coupon would not pay') : '—', perfColor(w,cpnB)) : '',
+    ac ? kv(`Next autocall ${fmtDate(ac.date)} at ${ac.level}%`, w!=null? fmtPts(w-ac.level) + (w>=ac.level?' · would call':' · would not call') : '—', w!=null&&w>=ac.level?'color:var(--green, #2e7d4f)':'') : '',
+  ].join('');
+  // schedule
+  let sched = '';
+  if(Array.isArray(ex.observation_dates)){
+    sched = `<details style="margin-top:14px"><summary style="cursor:pointer">Full observation schedule</summary>
+      <div class="table-wrap" style="margin-top:10px"><table><thead><tr><th>#</th><th>Observation</th><th>Payment</th><th>Coupon</th><th>Autocall level</th></tr></thead><tbody>
+      ${ex.observation_dates.map((d,i)=>`<tr style="${d<today?'color:var(--ink-soft)':''}"><td class="num">${i+1}</td><td class="num">${fmtDate(d)}</td><td class="num">${fmtDate((ex.payment_dates||[])[i])}</td><td class="num">${ex.coupon_per_quarter_pct!=null?ex.coupon_per_quarter_pct+'%':'—'}${ex.memory?' + memory':''}</td><td class="num">${ex.autocall_levels&&ex.autocall_levels[d]!=null?ex.autocall_levels[d]+'%':(i===ex.observation_dates.length-1?'Maturity':'—')}</td></tr>`).join('')}
+      </tbody></table></div></details>`;
+  }
+  return `<div class="panel"><h2>Underlyings &amp; barriers</h2>
+    <div class="subtle" style="margin-bottom:12px">${asOf?'Closing prices as of '+fmtDate(asOf)+' · updated automatically each weekday after the US close (Yahoo Finance)':'Waiting for the first automatic price update.'}</div>
+    <div class="table-wrap" style="margin-bottom:14px"><table><thead><tr><th>Underlying</th><th>Initial level</th><th>Last close</th><th>Performance</th></tr></thead><tbody>${und}</tbody></table></div>
+    <div class="grid2">${cells}</div>${sched}</div>`;
+}
 function renderMechanicsFields(p){
   const kind = mechKindForType(p.type);
   if(kind==='range'){
@@ -590,7 +636,7 @@ function renderMechanicsFields(p){
   if(kind==='none') return '';
   return `
     <div><div class="field-l">Barrier</div><div class="field-v num">${p.barrier_pct!=null?p.barrier_pct+'%':'n/a'}</div></div>
-    <div><div class="field-l">Distance to barrier</div><div class="field-v num">${p.distance_pct!=null?(p.distance_pct>0?'+':'')+p.distance_pct+'%':'n/a'}</div></div>
+    <div><div class="field-l">Distance to barrier</div><div class="field-v num" style="${liveInfo(p)?perfColor(liveInfo(p).worst_perf,p.barrier_pct):''}">${p.distance_pct!=null?fmtPts(p.distance_pct):'n/a'}</div></div>
   `;
 }
 
@@ -644,6 +690,7 @@ function renderProduct(id){
       </div>
       ${mechKindForType(p.type)==='range' ? `<div class="subtle" style="margin-top:14px;">Coupon accrues ${pct(p.coupon_pct)} p.a. pro-rata for each day ${esc((p.extra&&p.extra.underlying_rate)||'the reference rate')} sits within this range.</div>` : ''}
     </div>
+    ${renderLivePanel(p)}
     <div class="panel"><h2>Term sheet</h2><div class="btn-row">${docBtns}</div></div>
     <h2>Clients holding this product</h2>
     ${addHoldingForm}
