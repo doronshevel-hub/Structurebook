@@ -269,6 +269,12 @@ function complianceFor(c){
   if(c.next_review && c.next_review<today) issues.push('Annual review overdue');
   return issues;
 }
+function knownBanks(){ const set=new Set(); State.products.forEach(p=>(p.holdings||[]).forEach(h=>{ if(h.bank) set.add(h.bank); })); return [...set].sort(); }
+function bankDatalist(){ return `<datalist id="bankList">${knownBanks().map(b=>`<option value="${esc(b)}">`).join('')}</datalist>`; }
+function bankCell(h){
+  if(!isAdmin()) return `<td>${esc(h.bank||'—')}</td>`;
+  return `<td class="bank-cell"><input class="bank-edit" list="bankList" data-hid="${h.id}" value="${esc(h.bank||'')}" placeholder="Add bank" style="width:100%;min-width:120px;"></td>`;
+}
 function livePositions(c){ return (c.holdings||[]).filter(h=>h.products && !h.products.matured); }
 function fieldInput(f, v){
   const name = `name="${f.k}"`; v = v==null ? '' : v;
@@ -358,8 +364,8 @@ async function loadEverything(){
   State.profile = profile;
 
   const [prodRes, cliRes, stRes, dtRes] = await Promise.all([
-    sb.from('products').select('*, holdings(id, amount, currency, purchase_date, clients(id, name, agent_id))').order('created_at', { ascending: false }),
-    sb.from('clients').select('*, client_documents(*), interactions(*), client_stage_history(*), holdings(id, amount, currency, purchase_date, products(id, name, matured, next_obs, maturity))').order('created_at', { ascending: false }),
+    sb.from('products').select('*, holdings(id, amount, currency, purchase_date, bank, clients(id, name, agent_id))').order('created_at', { ascending: false }),
+    sb.from('clients').select('*, client_documents(*), interactions(*), client_stage_history(*), holdings(id, amount, currency, purchase_date, bank, products(id, name, matured, next_obs, maturity))').order('created_at', { ascending: false }),
     sb.from('lifecycle_stages').select('*').order('sort_order'),
     sb.from('document_types').select('*').order('sort_order')
   ]);
@@ -594,9 +600,9 @@ function renderProduct(id){
     const c = h.clients;
     if(!c) return '';
     return `<tr data-go="client/${c.id}">
-      <td>${esc(c.name)}</td><td class="num">${money(h.amount,h.currency)}</td><td class="num">${fmtDate(h.purchase_date)}</td>
+      <td>${esc(c.name)}</td><td class="num">${money(h.amount,h.currency)}</td>${bankCell(h)}<td class="num">${fmtDate(h.purchase_date)}</td>
     </tr>`;
-  }).join('') || `<tr><td colspan="3" style="color:var(--ink-soft); white-space:normal;">No holdings recorded yet.</td></tr>`;
+  }).join('') || `<tr><td colspan="4" style="color:var(--ink-soft); white-space:normal;">No holdings recorded yet.</td></tr>`;
 
   const addHoldingForm = isAdmin() ? `
     <details class="addform">
@@ -606,6 +612,7 @@ function renderProduct(id){
           <label>Client<select name="client_id" required>${State.clients.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label>
           <label>Amount<input name="amount" type="number" step="0.01" required></label>
           <label>Currency<input name="currency" value="USD"></label>
+          <label>Bank<input name="bank" list="bankList" placeholder="Bank bought through"></label>
           <label>Purchase date<input name="purchase_date" type="date"></label>
         </div>
         <input type="hidden" name="product_id" value="${p.id}">
@@ -635,7 +642,7 @@ function renderProduct(id){
     <div class="panel"><h2>Documents</h2><div class="btn-row">${docBtns || '<span class="subtle">No documents attached yet.</span>'}</div></div>
     <h2>Clients holding this product</h2>
     ${addHoldingForm}
-    <div class="table-wrap"><table><thead><tr><th>Client</th><th>Amount invested</th><th>Purchase date</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="table-wrap"><table><thead><tr><th>Client</th><th>Amount invested</th><th>Bank</th><th>Purchase date</th></tr></thead><tbody>${rows}</tbody></table></div>
   `;
 }
 
@@ -821,9 +828,9 @@ function renderClient(id){
   // Holdings (unchanged behaviour)
   const holdingRows = (c.holdings||[]).map(h=>`
     <tr data-go="product/${h.products?h.products.id:''}">
-      <td>${esc(h.products?h.products.name:'—')}</td><td class="num">${money(h.amount,h.currency)}</td><td class="num">${fmtDate(h.purchase_date)}</td>
+      <td>${esc(h.products?h.products.name:'—')}</td><td class="num">${money(h.amount,h.currency)}</td>${bankCell(h)}<td class="num">${fmtDate(h.purchase_date)}</td>
       <td>${h.products?(h.products.matured?'<span class="badge matured">Matured</span>':'<span class="badge live">Live</span>'):''}</td>
-    </tr>`).join('') || `<tr><td colspan="4" style="color:var(--ink-soft); white-space:normal;">No holdings on file.</td></tr>`;
+    </tr>`).join('') || `<tr><td colspan="5" style="color:var(--ink-soft); white-space:normal;">No holdings on file.</td></tr>`;
   const addHoldingFromClientForm = isAdmin() ? `
     <details class="addform">
       <summary>+ Add a product for this client</summary>
@@ -832,6 +839,7 @@ function renderClient(id){
           <label>Product<select name="product_id" required>${State.products.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></label>
           <label>Amount<input name="amount" type="number" step="0.01" required></label>
           <label>Currency<input name="currency" value="USD"></label>
+          <label>Bank<input name="bank" list="bankList" placeholder="Bank bought through"></label>
           <label>Purchase date<input name="purchase_date" type="date"></label>
         </div>
         <input type="hidden" name="client_id" value="${c.id}">
@@ -893,7 +901,7 @@ function renderClient(id){
     ${panel('relationship','Relationship')}
     <h2>Holdings</h2>
     ${addHoldingFromClientForm}
-    <div class="table-wrap" style="margin-bottom:18px;"><table><thead><tr><th>Product</th><th>Amount</th><th>Purchase date</th><th>Status</th></tr></thead><tbody>${holdingRows}</tbody></table></div>
+    <div class="table-wrap" style="margin-bottom:18px;"><table><thead><tr><th>Product</th><th>Amount</th><th>Bank</th><th>Purchase date</th><th>Status</th></tr></thead><tbody>${holdingRows}</tbody></table></div>
     <div class="panel"><h2>Documents</h2><div class="doc-list">${docRows}</div>${addDocForm}</div>
     ${panel('investment','Investment profile')}
     ${panel('onboarding','Onboarding')}
@@ -928,6 +936,15 @@ function renderApp(){
 }
 
 function wireForms(){
+  if(!document.getElementById('bankList')) document.body.insertAdjacentHTML('beforeend', bankDatalist());
+  else document.getElementById('bankList').outerHTML = bankDatalist();
+  document.querySelectorAll('.bank-cell').forEach(td=>td.addEventListener('click', e=>e.stopPropagation()));
+  document.querySelectorAll('.bank-edit').forEach(inp=>inp.addEventListener('change', async ()=>{
+    const bank = inp.value.trim() || null;
+    const { error } = await sb.from('holdings').update({ bank }).eq('id', inp.dataset.hid);
+    if(error) return toast('Error: '+error.message);
+    toast('Bank saved.'); await loadEverything(); renderApp();
+  }));
   const addProductForm = document.getElementById('addProductForm');
   if(addProductForm) {
     const typeSelect = document.getElementById('productTypeSelect');
@@ -978,6 +995,7 @@ function wireForms(){
     const payload = Object.fromEntries(fd.entries());
     payload.amount = Number(payload.amount);
     if(payload.purchase_date==='') payload.purchase_date = null;
+    payload.bank = (payload.bank||'').trim() || null;
     const { error } = await sb.from('holdings').insert(payload);
     if(error) return toast('Error: '+error.message);
     toast('Holding saved.'); await loadEverything(); renderApp();
@@ -990,6 +1008,7 @@ function wireForms(){
     const payload = Object.fromEntries(fd.entries());
     payload.amount = Number(payload.amount);
     if(payload.purchase_date==='') payload.purchase_date = null;
+    payload.bank = (payload.bank||'').trim() || null;
     const { error } = await sb.from('holdings').insert(payload);
     if(error) return toast('Error: '+error.message);
     toast('Holding saved.'); await loadEverything(); renderApp();
