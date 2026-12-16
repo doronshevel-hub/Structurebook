@@ -269,11 +269,15 @@ function complianceFor(c){
   if(c.next_review && c.next_review<today) issues.push('Annual review overdue');
   return issues;
 }
-function knownBanks(){ const set=new Set(); State.products.forEach(p=>(p.holdings||[]).forEach(h=>{ if(h.bank) set.add(h.bank); })); return [...set].sort(); }
-function bankDatalist(){ return `<datalist id="bankList">${knownBanks().map(b=>`<option value="${esc(b)}">`).join('')}</datalist>`; }
+// Banks offered in the "Bank" dropdown. Add new banks to this list.
+const BANKS = ['TBC Bank','Bank Leumi','Bank Hapoalim','Bank Mizrahi','First International Bank of Israel','Israel Discount Bank'];
+function knownBanks(){ const set=new Set(BANKS); State.products.forEach(p=>(p.holdings||[]).forEach(h=>{ if(h.bank) set.add(h.bank); })); return [...BANKS, ...[...set].filter(b=>!BANKS.includes(b)).sort()]; }
+function bankOptions(cur){
+  return `<option value="">— Select bank —</option>` + knownBanks().map(b=>`<option value="${esc(b)}" ${b===cur?'selected':''}>${esc(b)}</option>`).join('') + `<option value="__other">Other…</option>`;
+}
 function bankCell(h){
   if(!isAdmin()) return `<td>${esc(h.bank||'—')}</td>`;
-  return `<td class="bank-cell"><input class="bank-edit" list="bankList" data-hid="${h.id}" value="${esc(h.bank||'')}" placeholder="Add bank" style="width:100%;min-width:120px;"></td>`;
+  return `<td class="bank-cell"><select class="bank-edit" data-hid="${h.id}" style="width:100%;min-width:150px;">${bankOptions(h.bank||'')}</select></td>`;
 }
 function livePositions(c){ return (c.holdings||[]).filter(h=>h.products && !h.products.matured); }
 function fieldInput(f, v){
@@ -610,7 +614,7 @@ function renderProduct(id){
           <label>Client<select name="client_id" required>${State.clients.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label>
           <label>Amount<input name="amount" type="number" step="0.01" required></label>
           <label>Currency<input name="currency" value="USD"></label>
-          <label>Bank<input name="bank" list="bankList" placeholder="Bank bought through"></label>
+          <label>Bank<select name="bank" class="bank-form">${bankOptions('')}</select></label>
           <label>Purchase date<input name="purchase_date" type="date"></label>
         </div>
         <input type="hidden" name="product_id" value="${p.id}">
@@ -840,7 +844,7 @@ function renderClient(id){
           <label>Product<select name="product_id" required>${State.products.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></label>
           <label>Amount<input name="amount" type="number" step="0.01" required></label>
           <label>Currency<input name="currency" value="USD"></label>
-          <label>Bank<input name="bank" list="bankList" placeholder="Bank bought through"></label>
+          <label>Bank<select name="bank" class="bank-form">${bankOptions('')}</select></label>
           <label>Purchase date<input name="purchase_date" type="date"></label>
         </div>
         <input type="hidden" name="client_id" value="${c.id}">
@@ -937,12 +941,13 @@ function renderApp(){
 }
 
 function wireForms(){
-  if(!document.getElementById('bankList')) document.body.insertAdjacentHTML('beforeend', bankDatalist());
-  else document.getElementById('bankList').outerHTML = bankDatalist();
+  const askOther = sel => { const v = (prompt('Bank name:')||'').trim(); if(!v){ sel.value=''; return null; } if(![...sel.options].some(o=>o.value===v)) sel.insertAdjacentHTML('beforeend', `<option value="${esc(v)}">${esc(v)}</option>`); sel.value=v; return v; };
   document.querySelectorAll('.bank-cell').forEach(td=>td.addEventListener('click', e=>e.stopPropagation()));
-  document.querySelectorAll('.bank-edit').forEach(inp=>inp.addEventListener('change', async ()=>{
-    const bank = inp.value.trim() || null;
-    const { error } = await sb.from('holdings').update({ bank }).eq('id', inp.dataset.hid);
+  document.querySelectorAll('select.bank-form').forEach(sel=>sel.addEventListener('change', ()=>{ if(sel.value==='__other') askOther(sel); }));
+  document.querySelectorAll('.bank-edit').forEach(sel=>sel.addEventListener('change', async ()=>{
+    let bank = sel.value;
+    if(bank==='__other'){ bank = askOther(sel); if(bank===null) return; }
+    const { error } = await sb.from('holdings').update({ bank: bank || null }).eq('id', sel.dataset.hid);
     if(error) return toast('Error: '+error.message);
     toast('Bank saved.'); await loadEverything(); renderApp();
   }));
